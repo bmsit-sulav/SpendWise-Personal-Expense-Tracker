@@ -28,6 +28,7 @@
           <a class="nav-link" data-page="savings-goals" href="/savings-goals"><span class="nav-icon" aria-hidden="true">◉</span>Savings goals</a>
           <a class="nav-link" data-page="calendar" href="/calendar"><span class="nav-icon" aria-hidden="true">▦</span>Expense calendar</a>
           <a class="nav-link" data-page="recurring-expenses" href="/recurring-expenses"><span class="nav-icon" aria-hidden="true">↻</span>Recurring expenses</a>
+          <a class="nav-link" data-page="debts" href="/debts"><span class="nav-icon" aria-hidden="true">↔</span>People &amp; debts</a>
         </nav>
         <div class="sidebar-note">
           <span class="note-spark" aria-hidden="true">✳</span>
@@ -51,6 +52,7 @@
               </select>
             </label>
             <span class="rate-status" id="rate-status" role="status" aria-live="polite">Loading exchange rates…</span>
+            <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">◐ Dark</button>
             <div class="avatar" aria-hidden="true">S</div>
           </div>
         </header>
@@ -80,6 +82,84 @@
             <p class="stat-value" id="expense-count">—</p>
             <p class="stat-caption">Expenses in your ledger</p>
           </article>
+        </section>
+
+        <section class="panel expense-value-panel" id="expense-value-summary" aria-labelledby="expense-value-title">
+          <div class="panel-heading expense-value-heading">
+            <div>
+              <p class="eyebrow">YOUR SPENDING CHOICES</p>
+              <h2 id="expense-value-title">Valuable and poor expenses</h2>
+              <p>Compare valuable and poor spending across all time and this month.</p>
+            </div>
+            <span class="expense-value-period">All time + this month</span>
+          </div>
+          <div class="expense-value-content">
+            <section class="expense-value-chart-group" aria-labelledby="history-expense-chart-title">
+              <div class="expense-value-chart-title">
+                <h3 id="history-expense-chart-title">All history</h3>
+                <p>Every recorded month</p>
+              </div>
+              <div class="expense-value-chart-layout">
+                <div class="expense-value-chart-wrap">
+                  <div class="expense-value-pie" id="expense-value-pie" role="img" aria-label="No classified expenses yet">
+                    <span class="expense-value-pie-label valuable" id="valuable-expense-pie-label" hidden>0%</span>
+                    <span class="expense-value-pie-label poor" id="poor-expense-pie-label" hidden>0%</span>
+                    <div class="expense-value-pie-center">
+                      <small>Classified total</small>
+                      <strong id="expense-value-total">—</strong>
+                    </div>
+                  </div>
+                </div>
+                <div class="expense-value-legend">
+                  <article class="expense-value-item valuable">
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="valuable-expense-count">Valuable · 0 transactions</strong></div>
+                    <strong class="expense-value-amount" id="valuable-expense-amount">—</strong>
+                    <small id="valuable-expense-share">0% of classified spend</small>
+                  </article>
+                  <article class="expense-value-item poor">
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="poor-expense-count">Poor · 0 transactions</strong></div>
+                    <strong class="expense-value-amount" id="poor-expense-amount">—</strong>
+                    <small id="poor-expense-share">0% of classified spend</small>
+                  </article>
+                </div>
+              </div>
+            </section>
+            <section class="expense-value-chart-group" aria-labelledby="monthly-expense-chart-title">
+              <div class="expense-value-chart-title">
+                <h3 id="monthly-expense-chart-title">This month</h3>
+                <p id="expense-value-month-label">Current month</p>
+              </div>
+              <div class="expense-value-chart-layout">
+                <div class="expense-value-chart-wrap">
+                  <div class="expense-value-pie" id="monthly-expense-value-pie" role="img" aria-label="No classified expenses yet this month">
+                    <span class="expense-value-pie-label valuable" id="monthly-valuable-expense-pie-label" hidden>0%</span>
+                    <span class="expense-value-pie-label poor" id="monthly-poor-expense-pie-label" hidden>0%</span>
+                    <div class="expense-value-pie-center">
+                      <small>Classified total</small>
+                      <strong id="monthly-expense-value-total">—</strong>
+                    </div>
+                  </div>
+                </div>
+                <div class="expense-value-legend">
+                  <article class="expense-value-item valuable">
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="monthly-valuable-expense-count">Valuable · 0 transactions</strong></div>
+                    <strong class="expense-value-amount" id="monthly-valuable-expense-amount">—</strong>
+                    <small id="monthly-valuable-expense-share">0% of classified spend</small>
+                  </article>
+                  <article class="expense-value-item poor">
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="monthly-poor-expense-count">Poor · 0 transactions</strong></div>
+                    <strong class="expense-value-amount" id="monthly-poor-expense-amount">—</strong>
+                    <small id="monthly-poor-expense-share">0% of classified spend</small>
+                  </article>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="expense-value-summary-meta">
+            <p class="expense-value-unclassified" id="expense-value-unclassified">0 transactions are unclassified.</p>
+            <a class="expense-value-review" id="review-unclassified-expenses" href="#transactions" hidden>Review unclassified transactions →</a>
+          </div>
+          <p class="expense-value-note">These labels are your own assessment, not an automatic judgment. Pie chart values represent total spending; each group shows its transaction count.</p>
         </section>
 
         <section class="panel comparison-panel" id="comparison" aria-labelledby="comparison-title">
@@ -189,9 +269,13 @@
               <h2 id="assistant-title">AI Financial Assistance</h2>
               <p class="assistant-intro">Ask about your spending and get practical ways to review it.</p>
             </div>
-            <span class="assistant-badge"><span aria-hidden="true">✦</span> Local assistant</span>
+            <span class="assistant-badge" id="assistant-provider-badge"><span aria-hidden="true">✦</span> Gemini, optional</span>
           </div>
-          <p class="assistant-privacy">Your question is analyzed by the local SpendWise server. Expense details are not sent to an external AI service or saved as chat history.</p>
+          <label class="assistant-gemini-opt-in" for="assistant-use-gemini">
+            <input id="assistant-use-gemini" type="checkbox">
+            <span><strong>Use Gemini for this question</strong><small>Off by default. When checked, your question and summarized financial data are sent to Google Gemini.</small></span>
+          </label>
+          <p class="assistant-privacy" id="assistant-privacy">Without Gemini, questions are answered by SpendWise locally. With Gemini enabled, only monthly totals, category totals, budget amounts, and savings-goal totals are shared—not transaction descriptions, IDs, or chat history. Configure a Gemini API key on the server to enable it.</p>
           <div class="assistant-prompts" aria-label="Suggested questions">
             <button type="button" class="assistant-prompt" data-assistant-question="Where did most of my money go this month?">Where did most of my money go this month?</button>
             <button type="button" class="assistant-prompt" data-assistant-question="How much did I spend on food last week?">How much did I spend on food last week?</button>
@@ -199,7 +283,7 @@
           </div>
           <div class="assistant-conversation" id="assistant-conversation" role="log" aria-live="polite" aria-relevant="additions">
             <article class="assistant-turn assistant-reply">
-              <p>Ask one of the suggested questions or type your own. I can summarize this month's largest spending category, calculate a category total for last week, and suggest areas to review.</p>
+              <p>Ask a supported spending question for a local answer, or enable Gemini above for broader insights based on your summarized finances.</p>
             </article>
           </div>
           <form class="assistant-form" id="assistant-form">
@@ -379,6 +463,12 @@
                     <input id="recurring-expense-start" type="date" required>
                   </div>
                 </div>
+                <label class="field-label" for="recurring-expense-type">Expense value <span>*</span></label>
+                <select id="recurring-expense-type" required>
+                  <option value="">Choose how you value this expense</option>
+                  <option value="valuable">Valuable</option>
+                  <option value="poor">Poor</option>
+                </select>
                 <label class="field-label" for="recurring-expense-end">End date <span class="optional">(optional)</span></label>
                 <input id="recurring-expense-end" type="date">
                 <div class="form-actions">
@@ -386,6 +476,97 @@
                   <button class="cancel-button" id="recurring-expense-cancel" type="button" hidden>Cancel</button>
                 </div>
                 <p class="form-message" id="recurring-expense-form-message" role="status" aria-live="polite"></p>
+              </form>
+            </aside>
+          </div>
+        </section>
+
+        <section class="panel debts-panel" id="debts" aria-labelledby="debts-title">
+          <div class="panel-heading debts-heading">
+            <div>
+              <p class="eyebrow">Keep every agreement clear</p>
+              <h2 id="debts-title">People &amp; debts</h2>
+              <p class="debts-intro">Track money owed to you, payments you owe, and every partial repayment.</p>
+            </div>
+          </div>
+          <p class="debts-message" id="debts-message" role="status" aria-live="polite"></p>
+          <div class="debt-summary-grid" aria-label="Debt balance summary">
+            <article class="debt-summary-card owed">
+              <span>Owed to you</span>
+              <strong id="debt-owed-total">—</strong>
+              <small id="debt-owed-count">0 people</small>
+            </article>
+            <article class="debt-summary-card owing">
+              <span>You owe</span>
+              <strong id="debt-i-owe-total">—</strong>
+              <small id="debt-i-owe-count">0 people</small>
+            </article>
+            <article class="debt-summary-card settled">
+              <span>Fully paid</span>
+              <strong id="debt-settled-count">0</strong>
+              <small>settled records</small>
+            </article>
+          </div>
+          <div class="debts-layout">
+            <div class="debt-ledgers">
+              <section class="debt-group" aria-labelledby="debts-owed-title">
+                <div class="debt-group-heading">
+                  <div>
+                    <h3 id="debts-owed-title">People who owe you</h3>
+                    <p>Money you lent that has not been fully repaid.</p>
+                  </div>
+                </div>
+                <div class="debt-list" id="debts-owed-list"></div>
+                <div class="debt-empty" id="debts-owed-empty" hidden>No outstanding amounts owed to you.</div>
+              </section>
+              <section class="debt-group" aria-labelledby="debts-you-owe-title">
+                <div class="debt-group-heading">
+                  <div>
+                    <h3 id="debts-you-owe-title">People you owe</h3>
+                    <p>Amounts you still need to pay to someone else.</p>
+                  </div>
+                </div>
+                <div class="debt-list" id="debts-you-owe-list"></div>
+                <div class="debt-empty" id="debts-you-owe-empty" hidden>You have no outstanding amounts to pay.</div>
+              </section>
+              <section class="debt-group" aria-labelledby="debts-settled-title">
+                <div class="debt-group-heading">
+                  <div>
+                    <h3 id="debts-settled-title">Fully paid</h3>
+                    <p>Completed records stay here for your reference.</p>
+                  </div>
+                </div>
+                <div class="debt-list" id="debts-settled-list"></div>
+                <div class="debt-empty" id="debts-settled-empty" hidden>No debts have been fully paid yet.</div>
+              </section>
+            </div>
+            <aside class="debt-form-card">
+              <div class="debt-form-heading">
+                <h3>Add a person or amount</h3>
+                <span class="form-mark" aria-hidden="true">↔</span>
+              </div>
+              <p>Record the original amount. Add payments as they happen to keep the balance accurate.</p>
+              <form id="debt-form">
+                <label class="field-label" for="debt-person-name">Person's name <span>*</span></label>
+                <input id="debt-person-name" name="personName" type="text" maxlength="80" placeholder="e.g. Alex" required>
+                <label class="field-label" for="debt-direction">Who owes whom? <span>*</span></label>
+                <select id="debt-direction" name="direction" required>
+                  <option value="they-owe-me">They owe me</option>
+                  <option value="i-owe-them">I owe them</option>
+                </select>
+                <label class="field-label" for="debt-amount">Original amount <span>*</span></label>
+                <div class="amount-input-wrap">
+                  <span id="debt-currency-symbol" aria-hidden="true">₹</span>
+                  <input id="debt-amount" name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required>
+                </div>
+                <label class="field-label" for="debt-date">Date <span>*</span></label>
+                <input id="debt-date" name="date" type="date" required>
+                <label class="field-label" for="debt-description">Reason <span class="optional">(optional)</span></label>
+                <input id="debt-description" name="description" type="text" maxlength="200" placeholder="e.g. Shared travel costs">
+                <div class="form-actions">
+                  <button class="primary-button" id="debt-submit" type="submit">Save record <span aria-hidden="true">→</span></button>
+                </div>
+                <p class="form-message" id="debt-form-message" role="status" aria-live="polite"></p>
               </form>
             </aside>
           </div>
@@ -465,6 +646,15 @@
                   <option>Other</option>
                 </select>
               </label>
+              <label class="filter-control">
+                <span class="sr-only">Filter by expense value</span>
+                <select id="expense-value-filter">
+                  <option value="">All value labels</option>
+                  <option value="valuable">Valuable</option>
+                  <option value="poor">Poor</option>
+                  <option value="unclassified">Unclassified</option>
+                </select>
+              </label>
               <label class="filter-control month-filter">
                 <span class="sr-only">Filter by month</span>
                 <input id="month-filter" type="month" aria-label="Filter by month">
@@ -529,8 +719,16 @@
                   <input id="date-input" name="date" type="date" required>
                 </div>
               </div>
+              <label class="field-label" id="expense-type-label" for="expense-type-input">Expense value <span>*</span></label>
+              <select id="expense-type-input" name="expenseType" required>
+                <option value="">Choose how you value this expense</option>
+                <option value="valuable">Valuable</option>
+                <option value="poor">Poor</option>
+              </select>
               <label class="field-label" for="description-input">Description <span class="optional">(optional)</span></label>
               <input id="description-input" name="description" type="text" maxlength="200" placeholder="What was it for?">
+              <label class="field-label" id="notes-label" for="notes-input">Transaction notes <span class="optional">(optional)</span></label>
+              <textarea id="notes-input" name="notes" maxlength="500" rows="3" placeholder="Add details like what you bought or who you paid. Every small expense counts."></textarea>
               <p class="currency-hint" id="currency-hint">Enter amounts in the selected currency. Expenses are stored in INR.</p>
               <p class="conversion-preview" id="conversion-preview" aria-live="polite"></p>
               <div class="form-actions">

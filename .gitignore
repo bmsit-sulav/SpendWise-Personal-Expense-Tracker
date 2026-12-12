@@ -73,6 +73,11 @@ npm-debug.log*
 __pycache__/
 *.py[cod]
 
+# Local environment secrets
+.env
+.env.*
+!.env.example
+
 # Local expense data
 data/expenses.json
 data/expenses.json.*.tmp
@@ -80,5 +85,9 @@ data/budgets.json
 data/budgets.json.*.tmp
 data/savings-goals.json
 data/savings-goals.json.*.tmp
+data/debts.json
+data/debts.json.*.tmp
 data/exchange-rates.json
 data/exchange-rates.json.*.tmp
+data/recurring-expenses.json
+data/recurring-expenses.json.*.tmp

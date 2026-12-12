@@ -27,6 +27,7 @@ app = Flask(
 @app.get("/savings-goals")
 @app.get("/calendar")
 @app.get("/assistant")
+@app.get("/debts")
 def index():
     return render_template("index.html")
 

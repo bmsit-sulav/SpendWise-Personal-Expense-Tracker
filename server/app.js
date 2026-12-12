@@ -4,12 +4,15 @@ const path = require("node:path");
 const { createStore } = require("./store");
 const { createBudgetStore } = require("./budget-store");
 const { createSavingsGoalStore } = require("./savings-goal-store");
+const { createDebtStore } = require("./debt-store");
 const { createRecurringExpenseStore } = require("./recurring-expense-store");
 const { calculateSavingsPlan } = require("./savings-goal-plan");
 const {
   validateExpense,
   validateBudget,
   validateSavingsGoal,
+  validateDebt,
+  validateDebtPayment,
   validateBudgetMonth,
   validateRecurringExpense,
 } = require("./validation");
@@ -18,12 +21,14 @@ const { createSpendingComparison } = require("./spending-comparison");
 const { createExpenseCalendar } = require("./expense-calendar");
 const { createExpenseForecast } = require("./expense-forecast");
 const { answerFinancialQuestion } = require("./financial-assistant");
+const { createGeminiAssistant } = require("./gemini-assistant");
 
 const ROOT = path.resolve(__dirname, "..");
 const DEFAULT_PUBLIC_DIR = path.join(ROOT, "public");
 const DEFAULT_DATA_FILE = path.join(ROOT, "data", "expenses.json");
 const DEFAULT_BUDGETS_FILE = path.join(ROOT, "data", "budgets.json");
 const DEFAULT_SAVINGS_GOALS_FILE = path.join(ROOT, "data", "savings-goals.json");
+const DEFAULT_DEBTS_FILE = path.join(ROOT, "data", "debts.json");
 const DEFAULT_RECURRING_EXPENSES_FILE = path.join(ROOT, "data", "recurring-expenses.json");
 const MAX_BODY_BYTES = 1024 * 1024;
 const CONTENT_TYPES = {
@@ -105,9 +110,15 @@ function createApp(options = {}) {
   const store = createStore(options.dataFile || DEFAULT_DATA_FILE);
   const budgetStore = createBudgetStore(options.budgetsFile || DEFAULT_BUDGETS_FILE);
   const savingsGoalStore = createSavingsGoalStore(options.savingsGoalsFile || DEFAULT_SAVINGS_GOALS_FILE);
+  const debtStore = createDebtStore(options.debtsFile || DEFAULT_DEBTS_FILE);
   const recurringExpenseStore = createRecurringExpenseStore(
     options.recurringExpensesFile || DEFAULT_RECURRING_EXPENSES_FILE,
   );
+  const geminiAssistant = createGeminiAssistant({
+    apiKey: options.geminiApiKey,
+    model: options.geminiModel,
+    fetch: options.geminiFetch,
+  });
   const exchangeRates = createExchangeRateService({
     cacheFile: options.ratesFile,
     fetchRates: options.fetchRates,
@@ -142,6 +153,13 @@ function createApp(options = {}) {
         sendJson(response, 200, createExpenseForecast(expenses, budgets, now));
         return;
       }
+      if (request.method === "GET" && pathname === "/api/financial-assistant/status") {
+        sendJson(response, 200, {
+          geminiAvailable: geminiAssistant.enabled,
+          model: geminiAssistant.model,
+        });
+        return;
+      }
       if (request.method === "POST" && pathname === "/api/financial-assistant") {
         const body = await readJson(request);
         if (typeof body?.question !== "string" || !body.question.trim()) {
@@ -154,7 +172,24 @@ function createApp(options = {}) {
           error.statusCode = 400;
           throw error;
         }
+        if (body.useGemini !== undefined && typeof body.useGemini !== "boolean") {
+          const error = new Error("useGemini must be true or false.");
+          error.statusCode = 400;
+          throw error;
+        }
         const now = options.now ? options.now() : new Date();
+        if (body.useGemini === true) {
+          geminiAssistant.assertConfigured();
+          const month = localDateValue(now).slice(0, 7);
+          const [expenses, budgets, goals] = await Promise.all([
+            store.list(),
+            budgetStore.list(month),
+            savingsGoalStore.list(),
+          ]);
+          const summary = summarizeFinancialContext(expenses, budgets, goals, now);
+          sendJson(response, 200, await geminiAssistant.answer(body.question.trim(), summary));
+          return;
+        }
         sendJson(response, 200, answerFinancialQuestion(body.question, await store.list(), now));
         return;
       }
@@ -225,6 +260,36 @@ function createApp(options = {}) {
         sendJson(response, 200, { deleted: true });
         return;
       }
+      if (pathname === "/api/debts" && request.method === "GET") {
+        sendJson(response, 200, await debtStore.list());
+        return;
+      }
+      if (pathname === "/api/debts" && request.method === "POST") {
+        const fields = await toStoredCurrency(validateDebt(await readJson(request)), exchangeRates);
+        sendJson(response, 201, await debtStore.create(fields));
+        return;
+      }
+      const debtPaymentMatch = pathname.match(/^\/api\/debts\/([^/]+)\/payments$/);
+      if (debtPaymentMatch && request.method === "POST") {
+        const fields = await toStoredCurrency(validateDebtPayment(await readJson(request)), exchangeRates);
+        const debt = await debtStore.addPayment(decodeURIComponent(debtPaymentMatch[1]), fields);
+        if (!debt) {
+          sendJson(response, 404, { error: "Debt record not found." });
+          return;
+        }
+        sendJson(response, 200, debt);
+        return;
+      }
+      const debtMatch = pathname.match(/^\/api\/debts\/([^/]+)$/);
+      if (debtMatch && request.method === "DELETE") {
+        const removed = await debtStore.remove(decodeURIComponent(debtMatch[1]));
+        if (!removed) {
+          sendJson(response, 404, { error: "Debt record not found." });
+          return;
+        }
+        sendJson(response, 200, { deleted: true });
+        return;
+      }
       if (pathname === "/api/recurring-expenses" && request.method === "GET") {
         sendJson(response, 200, await recurringExpenseStore.list());
         return;
@@ -245,6 +310,7 @@ function createApp(options = {}) {
             category: schedule.category,
             date: dueDate,
             description: schedule.description,
+            expenseType: schedule.expenseType,
             recurringId: schedule.id,
             recurringOccurrenceDate: dueDate,
           });
@@ -298,7 +364,7 @@ function createApp(options = {}) {
       }
       if (
         request.method === "GET" &&
-        ["/comparison", "/budgets", "/savings-goals", "/calendar", "/forecasting", "/assistant", "/recurring-expenses"].includes(pathname)
+        ["/comparison", "/budgets", "/savings-goals", "/calendar", "/forecasting", "/assistant", "/recurring-expenses", "/debts"].includes(pathname)
       ) {
         await serveStatic(request, response, publicDir, "/");
         return;
@@ -352,7 +418,7 @@ function createApp(options = {}) {
         console.error("Request failed:", error);
       }
       sendJson(response, statusCode, {
-        error: statusCode === 503
+        error: statusCode === 503 || (statusCode >= 502 && statusCode <= 504)
           ? error.message
           : statusCode >= 500
             ? "The server could not complete the request."
@@ -360,6 +426,46 @@ function createApp(options = {}) {
       });
     }
   });
+}
+
+function summarizeFinancialContext(expenses, budgets, goals, now) {
+  const months = [];
+  for (let offset = 2; offset >= 0; offset -= 1) {
+    const date = new Date(Date.UTC(now.getFullYear(), now.getMonth() - offset, 1));
+    const month = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    const monthExpenses = expenses.filter((expense) =>
+      expense.date.startsWith(month) && expense.date <= localDateValue(now)
+    );
+    const categories = new Map();
+    for (const expense of monthExpenses) {
+      const current = categories.get(expense.category) || { category: expense.category, totalCents: 0, count: 0 };
+      current.totalCents += Math.round(expense.amount * 100);
+      current.count += 1;
+      categories.set(expense.category, current);
+    }
+    months.push({
+      month,
+      totalCents: monthExpenses.reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0),
+      expenseCount: monthExpenses.length,
+      categories: [...categories.values()]
+        .sort((first, second) => second.totalCents - first.totalCents)
+        .slice(0, 10),
+    });
+  }
+
+  return {
+    currency: "INR",
+    months,
+    currentMonthBudgets: budgets.map((budget) => ({
+      category: budget.category,
+      amountCents: Math.round(budget.amount * 100),
+    })),
+    savingsGoals: {
+      count: goals.length,
+      targetCents: goals.reduce((sum, goal) => sum + Math.round(goal.targetAmount * 100), 0),
+      savedCents: goals.reduce((sum, goal) => sum + Math.round(goal.savedAmount * 100), 0),
+    },
+  };
 }
 
 async function toStoredCurrency(fields, exchangeRates) {

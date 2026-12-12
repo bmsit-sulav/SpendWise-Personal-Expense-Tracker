@@ -23,6 +23,7 @@ async function withServer(run, options = {}) {
     dataFile: path.join(directory, "expenses.json"),
     budgetsFile: path.join(directory, "budgets.json"),
     savingsGoalsFile: path.join(directory, "savings-goals.json"),
+    debtsFile: path.join(directory, "debts.json"),
     recurringExpensesFile: path.join(directory, "recurring-expenses.json"),
     ratesFile: path.join(directory, "exchange-rates.json"),
     ...options,
@@ -59,6 +60,7 @@ test("creates, processes, pauses, and deletes recurring expenses", async () => {
         amount: 25,
         category: "Utilities",
         description: "Internet",
+        expenseType: "valuable",
         frequency: "monthly",
         startDate: "2026-11-01",
         endDate: "2027-01-01",
@@ -80,6 +82,7 @@ test("creates, processes, pauses, and deletes recurring expenses", async () => {
     const expenses = await json(await fetch(`${baseUrl}/api/expenses`));
     assert.equal(expenses.length, 2);
     assert.equal(expenses[0].recurringId, schedule.id);
+    assert.equal(expenses[0].expenseType, "valuable");
 
     const paused = await fetch(`${baseUrl}/api/recurring-expenses/${schedule.id}`, {
       method: "PATCH",
@@ -118,9 +121,21 @@ test("serves the browser app and starts with an empty ledger", async () => {
     const page = await fetch(baseUrl);
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-type"), /text\/html/);
-    assert.match(await page.text(), /page-route\.js/);
+    const pageHtml = await page.text();
+    assert.match(pageHtml, /page-route\.js/);
+    assert.match(pageHtml, /expense-value-pie/);
+    assert.match(pageHtml, /valuable-expense-pie-label/);
+    assert.match(pageHtml, /poor-expense-pie-label/);
+    assert.match(pageHtml, /monthly-expense-value-pie/);
+    assert.match(pageHtml, /monthly-valuable-expense-pie-label/);
+    assert.match(pageHtml, /expense-value-month-label/);
+    assert.match(pageHtml, /expense-type-input/);
+    assert.match(pageHtml, /theme-toggle/);
+    assert.match(pageHtml, /debts-panel/);
+    assert.match(pageHtml, /debts-owed-list/);
+    assert.match(pageHtml, /debts-settled-list/);
 
-    for (const route of ["/comparison", "/forecasting", "/assistant", "/budgets", "/savings-goals", "/calendar", "/recurring-expenses"]) {
+    for (const route of ["/comparison", "/forecasting", "/assistant", "/budgets", "/savings-goals", "/calendar", "/recurring-expenses", "/debts"]) {
       const featurePage = await fetch(`${baseUrl}${route}`);
       assert.equal(featurePage.status, 200);
       assert.match(featurePage.headers.get("content-type"), /text\/html/);
@@ -129,6 +144,117 @@ test("serves the browser app and starts with an empty ledger", async () => {
 
     const ledger = await fetch(`${baseUrl}/api/expenses`);
     assert.deepEqual(await json(ledger), []);
+  });
+});
+
+test("tracks debts through partial payments, settlement, and deletion", async () => {
+  await withServer(async (baseUrl) => {
+    const createdResponse = await fetch(`${baseUrl}/api/debts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        personName: "Asha",
+        direction: "they-owe-me",
+        amount: 100,
+        date: "2026-12-01",
+        description: "Shared travel costs",
+      }),
+    });
+    assert.equal(createdResponse.status, 201);
+    const created = await json(createdResponse);
+    assert.equal(created.status, "unpaid");
+    assert.equal(created.remainingAmount, 100);
+
+    const partialResponse = await fetch(`${baseUrl}/api/debts/${created.id}/payments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amount: 35, date: "2026-12-05" }),
+    });
+    assert.equal(partialResponse.status, 200);
+    const partial = await json(partialResponse);
+    assert.equal(partial.status, "partially-paid");
+    assert.equal(partial.paidAmount, 35);
+    assert.equal(partial.remainingAmount, 65);
+    assert.equal(partial.payments.length, 1);
+
+    const overpayment = await fetch(`${baseUrl}/api/debts/${created.id}/payments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amount: 66, date: "2026-12-06" }),
+    });
+    assert.equal(overpayment.status, 400);
+
+    const settledResponse = await fetch(`${baseUrl}/api/debts/${created.id}/payments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amount: 65, date: "2026-12-10" }),
+    });
+    const settled = await json(settledResponse);
+    assert.equal(settled.status, "settled");
+    assert.equal(settled.remainingAmount, 0);
+    assert.equal(settled.payments.length, 2);
+
+    const payableResponse = await fetch(`${baseUrl}/api/debts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        personName: "Ravi",
+        direction: "i-owe-them",
+        amount: 40,
+        date: "2026-12-03",
+      }),
+    });
+    const payable = await json(payableResponse);
+    assert.equal(payable.direction, "i-owe-them");
+    assert.equal(payable.status, "unpaid");
+
+    const records = await json(await fetch(`${baseUrl}/api/debts`));
+    assert.deepEqual(records.map((record) => record.personName).sort(), ["Asha", "Ravi"]);
+
+    const deleted = await fetch(`${baseUrl}/api/debts/${payable.id}`, { method: "DELETE" });
+    assert.equal(deleted.status, 200);
+    assert.equal((await json(await fetch(`${baseUrl}/api/debts`))).length, 1);
+  });
+});
+
+test("validates debt records and payment dates", async () => {
+  await withServer(async (baseUrl) => {
+    const invalidDebt = await fetch(`${baseUrl}/api/debts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        personName: " ",
+        direction: "maybe",
+        amount: 0,
+        date: "2026-02-30",
+      }),
+    });
+    assert.equal(invalidDebt.status, 400);
+
+    const created = await json(await fetch(`${baseUrl}/api/debts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        personName: "Mina",
+        direction: "they-owe-me",
+        amount: 20,
+        date: "2026-12-01",
+      }),
+    }));
+    const backdatedPayment = await fetch(`${baseUrl}/api/debts/${created.id}/payments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amount: 5, date: "2026-11-30" }),
+    });
+    assert.equal(backdatedPayment.status, 400);
+    assert.match((await json(backdatedPayment)).error, /cannot be before the debt record date/);
+
+    const invalidPayment = await fetch(`${baseUrl}/api/debts/${created.id}/payments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ amount: 5, date: "not-a-date" }),
+    });
+    assert.equal(invalidPayment.status, 400);
   });
 });
 
@@ -188,6 +314,69 @@ test("answers financial assistant requests locally and validates question length
     });
     assert.equal(invalid.status, 400);
   }, { now: () => new Date(2026, 10, 12, 12) });
+});
+
+test("uses Gemini only when explicitly requested and sends aggregate data without transaction descriptions", async () => {
+  let capturedUrl;
+  let capturedOptions;
+  await withServer(async (baseUrl) => {
+    const saved = await fetch(`${baseUrl}/api/expenses`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...validExpense, description: "Private merchant", amount: 25 }),
+    });
+    assert.equal(saved.status, 201);
+
+    const status = await json(await fetch(`${baseUrl}/api/financial-assistant/status`));
+    assert.deepEqual(status, { geminiAvailable: true, model: "gemini-test" });
+
+    const response = await fetch(`${baseUrl}/api/financial-assistant`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "What should I review?", useGemini: true }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await json(response), {
+      answer: "Your food spending is 25 INR.",
+      provider: "gemini",
+      model: "gemini-test",
+    });
+
+    assert.match(capturedUrl, /models\/gemini-test:generateContent$/);
+    assert.equal(capturedOptions.headers["x-goog-api-key"], "test-key");
+    const sentContent = JSON.stringify(JSON.parse(capturedOptions.body));
+    assert.match(sentContent, /Food/);
+    assert.doesNotMatch(sentContent, /Private merchant/);
+  }, {
+    now: () => new Date(2026, 10, 12, 12),
+    geminiApiKey: "test-key",
+    geminiModel: "gemini-test",
+    geminiFetch: async (url, options) => {
+      capturedUrl = url;
+      capturedOptions = options;
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "Your food spending is 25 INR." }] } }],
+        }),
+      };
+    },
+  });
+});
+
+test("reports when Gemini is requested but not configured", async () => {
+  await withServer(async (baseUrl) => {
+    const status = await json(await fetch(`${baseUrl}/api/financial-assistant/status`));
+    assert.equal(status.geminiAvailable, false);
+
+    const response = await fetch(`${baseUrl}/api/financial-assistant`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "Help me understand my spending", useGemini: true }),
+    });
+    assert.equal(response.status, 503);
+    assert.match((await json(response)).error, /GEMINI_API_KEY/);
+  }, { geminiApiKey: "" });
 });
 
 test("forecasts category spending from history and estimates budget headroom", () => {
@@ -301,22 +490,38 @@ test("creates, updates, lists, and deletes an expense", async () => {
     const createdResponse = await fetch(`${baseUrl}/api/expenses`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(validExpense),
+      body: JSON.stringify({
+        ...validExpense,
+        amount: 10,
+        notes: "Tea and biscuits",
+        expenseType: "poor",
+      }),
     });
     assert.equal(createdResponse.status, 201);
     const created = await json(createdResponse);
-    assert.equal(created.amount, validExpense.amount);
+    assert.equal(created.amount, 10);
     assert.equal(created.category, validExpense.category);
+    assert.equal(created.notes, "Tea and biscuits");
+    assert.equal(created.expenseType, "poor");
     assert.ok(created.id);
     assert.ok(created.createdAt);
 
     const updatedResponse = await fetch(`${baseUrl}/api/expenses/${created.id}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...validExpense, amount: 200, description: "Dinner" }),
+      body: JSON.stringify({
+        ...validExpense,
+        amount: 200,
+        description: "Dinner",
+        notes: "Paid by card",
+        expenseType: "valuable",
+      }),
     });
     assert.equal(updatedResponse.status, 200);
-    assert.equal((await json(updatedResponse)).description, "Dinner");
+    const updated = await json(updatedResponse);
+    assert.equal(updated.description, "Dinner");
+    assert.equal(updated.notes, "Paid by card");
+    assert.equal(updated.expenseType, "valuable");
 
     const listed = await fetch(`${baseUrl}/api/expenses`);
     assert.equal((await json(listed)).length, 1);
@@ -359,6 +564,22 @@ test("rejects invalid expenses and reports missing records", async () => {
     });
     assert.equal(invalid.status, 400);
     assert.match((await json(invalid)).error, /positive number/);
+
+    const invalidExpenseType = await fetch(`${baseUrl}/api/expenses`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...validExpense, expenseType: "maybe" }),
+    });
+    assert.equal(invalidExpenseType.status, 400);
+    assert.match((await json(invalidExpenseType)).error, /valuable or poor/);
+
+    const longNotes = await fetch(`${baseUrl}/api/expenses`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...validExpense, notes: "x".repeat(501) }),
+    });
+    assert.equal(longNotes.status, 400);
+    assert.match((await json(longNotes)).error, /500 characters/);
 
     const badDate = await fetch(`${baseUrl}/api/expenses`, {
       method: "POST",

@@ -24,8 +24,16 @@ SpendWise is a local-first expense tracker for recording everyday purchases, rev
 ### Expense tracking
 
 - Add, edit, and delete expenses with an amount, category, date, and optional description.
+- Add notes to every transaction, including small purchases, and download a formatted SpendWise expense slip for each entry. Open the downloaded HTML slip and use Print / Save as PDF for a PDF copy.
+- Manually label each expense as Valuable or Poor and compare group totals in separate all-time and current-month overview pie charts; older unlabeled records remain unclassified until reviewed.
+- Switch between light and dark themes; your choice is saved in this browser.
 - Search by description, category, or date; filter by category and month.
 - Review dated expenses and totals for the current month and all recorded spending.
+
+### People and debts
+
+- Record who owes you and who you owe, with names, amounts, dates, and optional reasons.
+- Add partial payments to keep remaining balances accurate; payment history is retained, and fully settled records stay visible.
 
 ### Insights and budgets
 
@@ -35,7 +43,7 @@ SpendWise is a local-first expense tracker for recording everyday purchases, rev
 - Set category budgets by month, track utilization, and see alerts at 75%, 90%, and 100%.
 - See the remaining monthly balance across all category budgets.
 - Forecast expected month-end and category spending using recent monthly history; compare the forecast with budgets to estimate remaining budget headroom.
-- Ask the local financial assistant about the highest-spending category this month, a category's spending last week, and practical areas to review for possible reductions.
+- Ask the local rule-based assistant spending questions, or opt in per question to Gemini for broader financial insights based on aggregated spending summaries.
 - View a monthly calendar with daily totals and high-spending days; identify possible weekly or monthly recurring expenses from transaction history.
 
 ### Savings and currency
@@ -52,6 +60,7 @@ SpendWise is a local-first expense tracker for recording everyday purchases, rev
 - npm, included with Node.js
 - Python 3 and pip for the optional Flask frontend
 - Internet access to retrieve fresh currency exchange rates (optional if a rate cache already exists)
+- A Gemini API key to use optional hosted AI assistance (optional)
 
 SpendWise has no npm runtime dependencies; it uses Node.js built-in modules.
 
@@ -98,6 +107,15 @@ To use a different port:
 ```bash
 PORT=4000 npm start
 ```
+
+To enable optional Gemini responses, set the API key in the server environment before starting SpendWise:
+
+```bash
+export GEMINI_API_KEY="your-gemini-api-key"
+npm start
+```
+
+The key stays on the server and is never sent to the browser. `GEMINI_MODEL` optionally selects a Gemini model; the default is `gemini-2.5-flash`. Gemini is opt-in per question in the assistant page. If the key is not configured, the local assistant remains available.
 
 To make the server reachable from other devices, set `HOST` as well:
 
@@ -149,9 +167,10 @@ All endpoints are served from the same origin as the browser UI.
 | `GET` | `/api/expenses` | List expenses; amounts are returned in INR |
 | `GET` | `/api/spending-comparison?month=YYYY-MM` | Compare a month with the previous month |
 | `GET` | `/api/expense-forecast` | Estimate current month-end and category spending from recent history and monthly budgets |
-| `POST` | `/api/financial-assistant` | Answer a supported spending question from the local expense ledger |
+| `GET` | `/api/financial-assistant/status` | Report whether optional Gemini assistance is configured |
+| `POST` | `/api/financial-assistant` | Answer locally or, when `useGemini` is true, use Gemini with summarized financial context |
 | `GET` | `/api/expense-calendar?month=YYYY-MM` | Get daily totals, high-spending days, and recurring patterns |
-| `POST` | `/api/expenses` | Create an expense |
+| `POST` | `/api/expenses` | Create an expense, optionally including a note (up to 500 characters) |
 | `PUT` | `/api/expenses/:id` | Update an expense |
 | `DELETE` | `/api/expenses/:id` | Delete an expense |
 | `GET` | `/api/budgets?month=YYYY-MM` | List budgets for a month |
@@ -168,6 +187,23 @@ All endpoints are served from the same origin as the browser UI.
 | `PATCH` | `/api/recurring-expenses/:id` | Pause or resume a recurring expense |
 | `DELETE` | `/api/recurring-expenses/:id` | Delete a recurring expense |
 | `POST` | `/api/recurring-expenses/process` | Generate ledger entries for due recurring expenses |
+| `GET` | `/api/debts` | List people and debt records with paid, remaining, and settled amounts |
+| `POST` | `/api/debts` | Record an amount someone owes you or you owe them |
+| `POST` | `/api/debts/:id/payments` | Record a partial or final payment |
+| `DELETE` | `/api/debts/:id` | Delete a debt record and its payment history |
+
+Debt records use `direction: "they-owe-me"` or `"i-owe-them"`. Each record retains its payment dates and amounts, derives its remaining balance and status, rejects payments dated before the debt record, and cannot be overpaid. Amounts are stored in INR and displayed in the selected currency.
+
+```json
+{
+  "personName": "Asha",
+  "direction": "they-owe-me",
+  "amount": 120,
+  "currency": "INR",
+  "date": "2026-12-01",
+  "description": "Shared travel costs"
+}
+```
 
 Budget amounts must be positive and have no more than two decimal places. A budget is identified by its month and category; saving the same category again for that month updates its existing budget. Budgets use INR as their storage currency, like expenses.
 
@@ -177,7 +213,7 @@ The spending comparison uses the current calendar month and the preceding calend
 
 Expense forecasting adds actual spending so far this month to an estimate for the remaining days. The estimate uses the average daily total for up to the three preceding calendar months with recorded expenses; if no prior month has tracked expenses, it extends the current month's pace instead. Category projections use the same history, while categories without prior spending history include only their current-month actuals. Potential savings are shown only when the current month has budgets, and mean projected budget headroom—not savings calculated from income. With no usable expense history, the forecast and potential savings remain unavailable.
 
-The financial assistant is a local, rule-based feature rather than a connection to a hosted AI model. It answers the largest-category question using this month's expenses, treats “last week” as the previous Monday–Sunday calendar week, and suggests general ways to review this month's top spending categories. The question is processed by the Node.js server using the local ledger; it is not sent to an external AI service, and questions and answers are not written to the data files. Unsupported questions receive examples of the supported topics.
+The financial assistant answers locally by default. It can answer the largest-category question using this month's expenses, treat “last week” as the previous Monday–Sunday calendar week, and suggest general ways to review this month's top spending categories. For broader questions, explicitly enable Gemini for that request in the UI. The opted-in request sends the question and a summary of the last three months' totals and category totals, current-month budget amounts, and aggregate savings-goal progress to Google's Gemini API. It does not send transaction descriptions, IDs, or exact transaction dates. Gemini responses are not written to SpendWise data files. Review Google's Gemini API terms and data handling before enabling this option. Without `GEMINI_API_KEY`, the Gemini option is unavailable and local answers continue to work.
 
 Savings goals are tracked separately from expenses. Enter a goal name, target amount, deadline, and optional saved-to-date amount. Update the saved amount manually whenever you add to the goal; goals do not automatically link to expenses or budgets. Goal amounts are stored in INR and displayed in the selected currency. For an active goal, the app divides the remaining amount by the number of calendar months from the current month through the deadline month, including both months, and rounds up to the nearest paise. A completed goal needs no further monthly saving; an incomplete goal past its deadline is marked overdue.
 
@@ -213,7 +249,7 @@ Send a JSON body. `currency` is optional and defaults to `INR`.
 }
 ```
 
-The server validates the amount, currency, category, date, and description. Amounts must be positive and have no more than two decimal places. A successful response contains the generated expense ID, timestamps, and amount converted to INR.
+The server validates the amount, currency, category, date, description, optional note, and optional `expenseType` (`valuable` or `poor`). Notes are limited to 500 characters. Amounts must be positive and have no more than two decimal places. The browser requires a value label for newly entered or edited expenses; older records without a label remain unclassified. The overview shows separate all-time and current-calendar-month pie charts comparing total amounts in each group; each non-zero slice is labeled with its percentage, and each chart shows its transaction counts and amounts. A successful response contains the generated expense ID, timestamps, and amount converted to INR. Each ledger entry has a downloadable HTML expense slip showing the transaction details; the slip can be printed or saved as PDF from the browser.
 
 ## Project structure
 
@@ -234,8 +270,10 @@ server/
   spending-comparison.js Month-over-month totals, category changes, and outlier detection
   expense-forecast.js    Current-month total and category spending projections
   financial-assistant.js Local question intent and spending summaries
+  gemini-assistant.js     Optional Gemini API client (server-side)
   savings-goal-store.js   Savings goal persistence
   savings-goal-plan.js    Monthly savings plan calculations
+  debt-store.js           Personal debt and payment history persistence
   recurring-expense-store.js Weekly and monthly recurring expense schedules
   expense-calendar.js     Daily totals, high-spend flags, and recurring patterns
   exchange-rates.js       Rate fetching, validation, caching, and fallback
@@ -246,6 +284,7 @@ data/
   expenses.json           Local expense ledger (created at runtime)
   budgets.json            Monthly category budgets (created at runtime)
   savings-goals.json      Savings goals (created at runtime)
+  debts.json              Personal debt records and payments (created at runtime)
   exchange-rates.json     Local rate cache (created at runtime)
   recurring-expenses.json Weekly and monthly recurring expense schedules (created at runtime)
 package.json              Start and test scripts

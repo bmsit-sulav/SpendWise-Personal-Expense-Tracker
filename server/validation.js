@@ -6,6 +6,41 @@ function invalid(message) {
   return error;
 }
 
+function validateAmountCents(amount, label) {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    throw invalid(`${label} must be a positive number.`);
+  }
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isSafeInteger(amountCents) || Math.abs(amount * 100 - amountCents) > 1e-7) {
+    throw invalid(`${label} must have no more than two decimal places.`);
+  }
+  return amountCents;
+}
+
+function validateCurrency(currency) {
+  const value = currency === undefined ? "INR" : currency;
+  if (!SUPPORTED_CURRENCIES.includes(value)) {
+    throw invalid(`Currency must be one of: ${SUPPORTED_CURRENCIES.join(", ")}.`);
+  }
+  return value;
+}
+
+function validateDate(value, label) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw invalid(`${label} must use the YYYY-MM-DD format.`);
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
+    throw invalid(`Enter a real calendar date for ${label.toLowerCase()}.`);
+  }
+  return value;
+}
+
 function validateExpense(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw invalid("Send an expense object.");
@@ -54,12 +89,23 @@ function validateExpense(input) {
     throw invalid("Description must be 200 characters or fewer.");
   }
 
+  const notes = input.notes === undefined ? "" : input.notes;
+  if (typeof notes !== "string" || notes.length > 500) {
+    throw invalid("Notes must be 500 characters or fewer.");
+  }
+  const expenseType = input.expenseType ?? null;
+  if (expenseType !== null && !["valuable", "poor"].includes(expenseType)) {
+    throw invalid("Expense value must be valuable or poor.");
+  }
+
   return {
     amountCents,
     currency,
     category,
     date: input.date,
     description: description.trim(),
+    notes: notes.trim(),
+    expenseType,
   };
 }
 
@@ -153,6 +199,48 @@ function validateSavingsGoal(input) {
   return { name, targetCents, savedCents, currency, deadline: input.deadline };
 }
 
+function validateDebt(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw invalid("Send a debt record.");
+  }
+  if (typeof input.personName !== "string" || !input.personName.trim()) {
+    throw invalid("Enter the person's name.");
+  }
+  const personName = input.personName.trim();
+  if (personName.length > 80) {
+    throw invalid("Person's name must be 80 characters or fewer.");
+  }
+  if (!["they-owe-me", "i-owe-them"].includes(input.direction)) {
+    throw invalid("Choose whether they owe you or you owe them.");
+  }
+  const amountCents = validateAmountCents(input.amount, "Amount");
+  const currency = validateCurrency(input.currency);
+  const date = validateDate(input.date, "Date");
+  const description = input.description === undefined ? "" : input.description;
+  if (typeof description !== "string" || description.length > 200) {
+    throw invalid("Reason must be 200 characters or fewer.");
+  }
+  return {
+    personName,
+    direction: input.direction,
+    amountCents,
+    currency,
+    date,
+    description: description.trim(),
+  };
+}
+
+function validateDebtPayment(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw invalid("Send a payment object.");
+  }
+  return {
+    amountCents: validateAmountCents(input.amount, "Payment amount"),
+    currency: validateCurrency(input.currency),
+    date: validateDate(input.date, "Payment date"),
+  };
+}
+
 function validateBudgetMonth(month) {
   if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw invalid("A valid month in YYYY-MM format is required.");
@@ -216,12 +304,17 @@ function validateRecurringExpense(input) {
   if (endDate && endDate < startDate) {
     throw invalid("End date cannot be before the start date.");
   }
+  const expenseType = input.expenseType ?? null;
+  if (expenseType !== null && !["valuable", "poor"].includes(expenseType)) {
+    throw invalid("Expense value must be valuable or poor.");
+  }
 
   return {
     amountCents,
     currency,
     category,
     description: description.trim(),
+    expenseType,
     frequency: input.frequency,
     startDate,
     endDate,
@@ -233,6 +326,8 @@ module.exports = {
   validateExpense,
   validateBudget,
   validateSavingsGoal,
+  validateDebt,
+  validateDebtPayment,
   validateBudgetMonth,
   validateRecurringExpense,
 };

@@ -33,7 +33,7 @@ class FlaskFrontendTests(unittest.TestCase):
         self.assertIn(b"SpendWise", page.data)
         self.assertIn(b"Savings goals", page.data)
 
-        for route in ["/comparison", "/forecasting", "/assistant", "/budgets", "/savings-goals", "/calendar"]:
+        for route in ["/comparison", "/forecasting", "/assistant", "/budgets", "/savings-goals", "/calendar", "/debts"]:
             feature_page = self.client.get(route)
             self.assertEqual(feature_page.status_code, 200)
             self.assertIn(b"page-route.js", feature_page.data)
@@ -43,6 +43,7 @@ class FlaskFrontendTests(unittest.TestCase):
         self.assertIn(b"/api/savings-goals", script.data)
         self.assertIn(b"/api/expense-forecast", script.data)
         self.assertIn(b"/api/financial-assistant", script.data)
+        self.assertIn(b"/api/debts", script.data)
         script.close()
 
     @patch("flask_frontend.urlopen")

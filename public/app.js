@@ -1,4 +1,5 @@
 const CURRENCY_KEY = "spendwise.currency";
+const THEME_KEY = "spendwise.theme";
 const CURRENCY_SYMBOLS = { EUR: "€", GBP: "£", INR: "₹", NPR: "रू", USD: "$" };
 const DEFAULT_CATEGORIES = ["Food", "Transport", "Housing", "Utilities", "Health", "Shopping", "Entertainment", "Other"];
 const SUPPORTED_CURRENCIES = Object.keys(CURRENCY_SYMBOLS);
@@ -6,7 +7,9 @@ const form = document.querySelector("#expense-form");
 const amountInput = document.querySelector("#amount-input");
 const categoryInput = document.querySelector("#category-input");
 const dateInput = document.querySelector("#date-input");
+const expenseTypeInput = document.querySelector("#expense-type-input");
 const descriptionInput = document.querySelector("#description-input");
+const notesInput = document.querySelector("#notes-input");
 const list = document.querySelector("#expense-list");
 const ledgerTableWrap = document.querySelector(".table-wrap");
 const ledgerScrollLeftButton = document.querySelector("#ledger-scroll-left");
@@ -16,6 +19,7 @@ const formMessage = document.querySelector("#form-message");
 const submitButton = document.querySelector("#submit-button");
 const cancelButton = document.querySelector("#cancel-edit");
 const currencySelect = document.querySelector("#currency-select");
+const themeToggle = document.querySelector("#theme-toggle");
 const budgetMonthInput = document.querySelector("#budget-month");
 const calendarMonthInput = document.querySelector("#calendar-month");
 const budgetForm = document.querySelector("#budget-form");
@@ -36,13 +40,23 @@ const assistantQuestionInput = document.querySelector("#assistant-question");
 const assistantSubmitButton = document.querySelector("#assistant-submit");
 const assistantConversation = document.querySelector("#assistant-conversation");
 const assistantStatus = document.querySelector("#assistant-status");
+const assistantUseGemini = document.querySelector("#assistant-use-gemini");
+const assistantPrivacy = document.querySelector("#assistant-privacy");
 const recurringExpenseForm = document.querySelector("#recurring-expense-form");
 const recurringExpenseDescriptionInput = document.querySelector("#recurring-expense-description");
 const recurringExpenseCategoryInput = document.querySelector("#recurring-expense-category");
 const recurringExpenseAmountInput = document.querySelector("#recurring-expense-amount");
 const recurringExpenseFrequencyInput = document.querySelector("#recurring-expense-frequency");
+const recurringExpenseTypeInput = document.querySelector("#recurring-expense-type");
 const recurringExpenseStartInput = document.querySelector("#recurring-expense-start");
 const recurringExpenseEndInput = document.querySelector("#recurring-expense-end");
+const debtForm = document.querySelector("#debt-form");
+const debtPersonNameInput = document.querySelector("#debt-person-name");
+const debtDirectionInput = document.querySelector("#debt-direction");
+const debtAmountInput = document.querySelector("#debt-amount");
+const debtDateInput = document.querySelector("#debt-date");
+const debtDescriptionInput = document.querySelector("#debt-description");
+const debtSubmitButton = document.querySelector("#debt-submit");
 const recurringExpenseSubmitButton = document.querySelector("#recurring-expense-submit");
 const recurringExpenseCancelButton = document.querySelector("#recurring-expense-cancel");
 
@@ -59,6 +73,7 @@ const pageLabels = {
   "savings-goals": "Savings goals",
   calendar: "Expense calendar",
   "recurring-expenses": "Recurring expenses",
+  debts: "People & debts",
 };
 document.querySelector("#breadcrumb-current").textContent = pageLabels[page] || pageLabels.home;
 for (const link of document.querySelectorAll(".nav-link")) {
@@ -72,6 +87,7 @@ let expenses = [];
 let budgets = [];
 let savingsGoals = [];
 let recurringExpenses = [];
+let debts = [];
 let editingRecurringExpenseId = null;
 let spendingComparison = null;
 let expenseForecast = null;
@@ -81,6 +97,7 @@ let selectedCalendarDate = localDateValue();
 let editingId = null;
 let editingBudgetCategory = null;
 let editingSavingsGoalId = null;
+let payingDebtId = null;
 let currency = localStorage.getItem(CURRENCY_KEY) || "INR";
 let exchangeRates = { base: "INR", rates: { INR: 1 }, stale: true };
 
@@ -124,6 +141,16 @@ function showMessage(message, isError = false) {
   formMessage.classList.toggle("error", isError);
 }
 
+function applyTheme(theme, persist = true) {
+  const isDark = theme === "dark";
+  document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  themeToggle.setAttribute("aria-pressed", String(isDark));
+  themeToggle.setAttribute("aria-label", `Switch to ${isDark ? "light" : "dark"} theme`);
+  themeToggle.textContent = isDark ? "☀ Light" : "◐ Dark";
+  if (persist) localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+  renderExpenseValueSummary();
+}
+
 async function request(path, options = {}) {
   const response = await fetch(path, {
     ...options,
@@ -147,11 +174,13 @@ function currentFilters() {
   const search = document.querySelector("#search-input").value.trim().toLocaleLowerCase();
   const category = document.querySelector("#category-filter").value;
   const month = document.querySelector("#month-filter").value;
+  const expenseType = document.querySelector("#expense-value-filter").value;
   return expenses
     .filter((expense) => !category || expense.category === category)
     .filter((expense) => !month || expense.date.startsWith(month))
+    .filter((expense) => !expenseType || (expense.expenseType || "unclassified") === expenseType)
     .filter((expense) => {
-      const searchable = `${expense.description} ${expense.category} ${expense.date}`.toLocaleLowerCase();
+      const searchable = `${expense.description} ${expense.category} ${expense.date} ${expense.notes || ""}`.toLocaleLowerCase();
       return !search || searchable.includes(search);
     })
     .sort((first, second) => second.date.localeCompare(first.date) || second.createdAt.localeCompare(first.createdAt));
@@ -172,6 +201,74 @@ function renderSummary() {
     year: "numeric",
   }).format(now);
   document.querySelector("#visible-count").textContent = new Intl.NumberFormat().format(currentFilters().length);
+  renderExpenseValueSummary();
+}
+
+function renderExpenseValueSummary() {
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const monthlyExpenses = expenses.filter((expense) => expense.date.startsWith(currentMonth));
+  const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(now);
+  document.querySelector("#expense-value-month-label").textContent = monthLabel;
+  renderExpenseValueChart(expenses, "", "all history");
+  renderExpenseValueChart(monthlyExpenses, "monthly-", "this month");
+
+  const unclassifiedCount = expenses.filter(
+    (expense) => expense.expenseType !== "valuable" && expense.expenseType !== "poor",
+  ).length;
+  document.querySelector("#expense-value-unclassified").textContent =
+    `${unclassifiedCount} ${unclassifiedCount === 1 ? "transaction is" : "transactions are"} unclassified.`;
+  document.querySelector("#review-unclassified-expenses").hidden = unclassifiedCount === 0;
+}
+
+function renderExpenseValueChart(sourceExpenses, prefix, periodLabel) {
+  const getElement = (id) => document.querySelector(`#${prefix}${id}`);
+  const valuable = sourceExpenses.filter((expense) => expense.expenseType === "valuable");
+  const poor = sourceExpenses.filter((expense) => expense.expenseType === "poor");
+  const valuableCents = valuable.reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0);
+  const poorCents = poor.reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0);
+  const classifiedCents = valuableCents + poorCents;
+  const valuableAngle = classifiedCents ? (valuableCents / classifiedCents) * 360 : 0;
+  const valuablePercent = classifiedCents ? Math.round((valuableCents / classifiedCents) * 100) : 0;
+  const poorPercent = classifiedCents ? 100 - valuablePercent : 0;
+  const poorAngle = 360 - valuableAngle;
+  const pie = getElement("expense-value-pie");
+  pie.style.background = classifiedCents
+    ? `conic-gradient(from 0deg, #4f9563 0deg ${valuableAngle}deg, #d95d5d ${valuableAngle}deg 360deg)`
+    : (document.documentElement.dataset.theme === "dark" ? "#39433b" : "#e8ece7");
+  pie.setAttribute("aria-label", classifiedCents
+    ? `${periodLabel} classified spending: Valuable ${formatDisplayCents(valuableCents)} across ${valuable.length} transactions; Poor ${formatDisplayCents(poorCents)} across ${poor.length} transactions.`
+    : `No classified expenses yet for ${periodLabel}.`);
+  getElement("expense-value-total").textContent = formatDisplayCents(classifiedCents);
+  getElement("valuable-expense-count").textContent =
+    `Valuable · ${valuable.length} ${valuable.length === 1 ? "transaction" : "transactions"}`;
+  getElement("poor-expense-count").textContent =
+    `Poor · ${poor.length} ${poor.length === 1 ? "transaction" : "transactions"}`;
+  getElement("valuable-expense-amount").textContent = formatDisplayCents(valuableCents);
+  getElement("poor-expense-amount").textContent = formatDisplayCents(poorCents);
+  getElement("valuable-expense-share").textContent = `${valuablePercent}% of classified spend`;
+  getElement("poor-expense-share").textContent = `${poorPercent}% of classified spend`;
+  positionExpensePieLabel(
+    `${prefix}valuable-expense-pie-label`,
+    -90 + valuableAngle / 2,
+    valuablePercent,
+    valuableCents > 0,
+  );
+  positionExpensePieLabel(
+    `${prefix}poor-expense-pie-label`,
+    -90 + valuableAngle + poorAngle / 2,
+    poorPercent,
+    poorCents > 0,
+  );
+}
+
+function positionExpensePieLabel(id, angle, percent, visible) {
+  const label = document.querySelector(`#${id}`);
+  const radians = (angle * Math.PI) / 180;
+  label.hidden = !visible;
+  label.textContent = `${percent}%`;
+  label.style.left = `${50 + Math.cos(radians) * 39.5}%`;
+  label.style.top = `${50 + Math.sin(radians) * 39.5}%`;
 }
 
 function renderExpenses() {
@@ -204,6 +301,13 @@ function renderExpenses() {
       categoryDescription.textContent = expense.category;
       descriptionCell.append(categoryDescription);
     }
+    if (expense.notes) {
+      const note = document.createElement("small");
+      note.className = "expense-note-preview";
+      note.textContent = expense.notes;
+      note.title = expense.notes;
+      descriptionCell.append(note);
+    }
     row.append(descriptionCell);
 
     const categoryCell = document.createElement("td");
@@ -211,12 +315,24 @@ function renderExpenses() {
     categoryTag.className = "category-tag";
     categoryTag.textContent = expense.category;
     categoryCell.append(categoryTag);
+    const valueTag = document.createElement("small");
+    valueTag.className = `expense-value-tag ${expense.expenseType || "unclassified"}`;
+    valueTag.textContent = expense.expenseType
+      ? expense.expenseType === "valuable" ? "Valuable" : "Poor"
+      : "Unclassified";
+    categoryCell.append(valueTag);
     row.append(categoryCell);
 
     row.append(createCell("", formatDate(expense.date)));
     row.append(createCell("amount-cell", formatAmount(convertFromInr(expense.amount))));
     const actions = document.createElement("td");
     actions.className = "actions-cell";
+    const receipt = document.createElement("button");
+    receipt.className = "row-action";
+    receipt.type = "button";
+    receipt.textContent = "Slip";
+    receipt.setAttribute("aria-label", `Download bill slip for ${expense.description || expense.category}`);
+    receipt.addEventListener("click", () => downloadBillSlip(expense));
     const edit = document.createElement("button");
     edit.className = "row-action";
     edit.type = "button";
@@ -229,7 +345,7 @@ function renderExpenses() {
     remove.textContent = "Delete";
     remove.setAttribute("aria-label", `Delete ${expense.description || expense.category}`);
     remove.addEventListener("click", () => deleteExpense(expense));
-    actions.append(edit, remove);
+    actions.append(receipt, edit, remove);
     row.append(actions);
     list.append(row);
   }
@@ -263,6 +379,7 @@ function resetForm() {
   editingId = null;
   form.reset();
   dateInput.value = localDateValue();
+  notesInput.value = "";
   recurringExpenseStartInput.value = localDateValue();
   document.querySelector("#form-title").textContent = "Add expense";
   submitButton.innerHTML = 'Save expense <span aria-hidden="true">→</span>';
@@ -276,7 +393,9 @@ function startEditing(expense) {
   amountInput.value = convertFromInr(expense.amount).toFixed(2);
   categoryInput.value = expense.category;
   dateInput.value = expense.date;
+  expenseTypeInput.value = expense.expenseType || "";
   descriptionInput.value = expense.description;
+  notesInput.value = expense.notes || "";
   document.querySelector("#form-title").textContent = "Edit expense";
   submitButton.textContent = "Save changes";
   cancelButton.hidden = false;
@@ -284,6 +403,92 @@ function startEditing(expense) {
   updateConversionPreview();
   document.querySelector("#add-expense").scrollIntoView({ behavior: "smooth", block: "start" });
   amountInput.focus({ preventScroll: true });
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function downloadBillSlip(expense) {
+  const amountInr = Number(expense.amount);
+  const amountDisplay = convertFromInr(amountInr);
+  const loggedAt = expense.createdAt
+    ? new Date(expense.createdAt)
+    : "Not available";
+  const loggedAtText = loggedAt instanceof Date && !Number.isNaN(loggedAt.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(loggedAt)
+    : "Not available";
+  const transactionLabel = escapeHtml(expense.description || expense.category);
+  const noteMarkup = expense.notes
+    ? `<section class="note"><h2>Notes</h2><p>${escapeHtml(expense.notes).replace(/\n/g, "<br>")}</p></section>`
+    : "";
+  const slip = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendWise expense slip · ${escapeHtml(expense.date)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 16px; background: #f1f4ef; color: #29332c; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .slip { width: min(100%, 440px); margin: 0 auto; padding: 28px; border: 1px solid #e0e7df; border-radius: 12px; background: white; box-shadow: 0 8px 30px #1f38201a; }
+    header { padding-bottom: 20px; border-bottom: 1px dashed #cbd5ca; text-align: center; }
+    .brand { color: #46694a; font-size: 13px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+    h1 { margin: 8px 0 0; font-size: 22px; }
+    .subtitle, .meta { color: #778178; font-size: 12px; }
+    .meta { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; }
+    dl { margin: 0; }
+    .line { display: flex; justify-content: space-between; gap: 14px; padding: 11px 0; border-bottom: 1px solid #edf0ec; }
+    dt { color: #778178; }
+    dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+    .total { margin-top: 8px; padding: 16px 0; border-bottom: 1px dashed #cbd5ca; font-size: 18px; font-weight: 700; }
+    .note { margin-top: 20px; padding: 13px; border-radius: 8px; background: #f6f8f5; }
+    .note h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+    .note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .disclaimer { margin: 20px 0 0; color: #778178; font-size: 11px; text-align: center; }
+    .print { display: block; margin: 20px auto 0; padding: 10px 18px; border: 0; border-radius: 7px; background: #46694a; color: white; cursor: pointer; font: inherit; }
+    @media print { body { padding: 0; background: white; } .slip { width: 100%; border: 0; box-shadow: none; } .print { display: none; } }
+  </style>
+</head>
+<body>
+  <main class="slip">
+    <header><div class="brand">SpendWise</div><h1>Expense slip</h1><div class="subtitle">Personal transaction record</div></header>
+    <div class="meta"><span>Transaction date</span><strong>${escapeHtml(formatDate(expense.date))}</strong></div>
+    <dl>
+      <div class="line"><dt>Item / description</dt><dd>${transactionLabel}</dd></div>
+      <div class="line"><dt>Category</dt><dd>${escapeHtml(expense.category)}</dd></div>
+      <div class="line"><dt>Expense value</dt><dd>${escapeHtml(expense.expenseType ? expense.expenseType[0].toLocaleUpperCase() + expense.expenseType.slice(1) : "Unclassified")}</dd></div>
+      <div class="line"><dt>Recorded on</dt><dd>${escapeHtml(loggedAtText)}</dd></div>
+      <div class="line total"><dt>Amount</dt><dd>${escapeHtml(formatAmount(amountDisplay))}</dd></div>
+      <div class="line"><dt>Recorded amount</dt><dd>${escapeHtml(formatInCurrency(amountInr, "INR"))}</dd></div>
+      <div class="line"><dt>Entry ID</dt><dd>${escapeHtml(expense.id)}</dd></div>
+    </dl>
+    ${noteMarkup}
+    <p class="disclaimer">Generated by SpendWise for personal tracking. This is not a merchant-issued receipt or proof of payment.</p>
+    <button class="print" type="button" onclick="window.print()">Print / Save as PDF</button>
+  </main>
+</body>
+</html>`;
+  const safeLabel = (expense.description || expense.category)
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+  const filename = `spendwise-slip-${expense.date}-${safeLabel || "expense"}.html`;
+  const url = URL.createObjectURL(new Blob([slip], { type: "text/html;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function updateConversionPreview() {
@@ -618,22 +823,45 @@ function appendAssistantTurn(question) {
   return { answerTurn, answerText };
 }
 
+async function loadFinancialAssistantStatus() {
+  try {
+    const status = await request("/api/financial-assistant/status");
+    assistantUseGemini.disabled = !status.geminiAvailable;
+    document.querySelector("#assistant-provider-badge").textContent = status.geminiAvailable
+      ? "✦ Gemini, optional"
+      : "✦ Local assistant";
+    if (!status.geminiAvailable) {
+      assistantPrivacy.textContent =
+        "Gemini is not configured. Local answers remain available; configure GEMINI_API_KEY on the server to enable opt-in Gemini responses.";
+    }
+  } catch (error) {
+    assistantUseGemini.disabled = true;
+    assistantPrivacy.textContent =
+      `Could not check Gemini availability: ${error.message} Local answers remain available.`;
+  }
+}
+
 async function askFinancialAssistant(question) {
   const trimmedQuestion = question.trim();
   if (!trimmedQuestion || assistantSubmitButton.disabled) return;
+  const useGemini = assistantUseGemini.checked;
 
   const { answerTurn, answerText } = appendAssistantTurn(trimmedQuestion);
   assistantQuestionInput.value = "";
   assistantSubmitButton.disabled = true;
   for (const prompt of document.querySelectorAll(".assistant-prompt")) prompt.disabled = true;
-  assistantStatus.textContent = "Checking your local spending data…";
+  assistantStatus.textContent = useGemini
+    ? "Sending your summarized data to Gemini…"
+    : "Checking your local spending data…";
 
   try {
     const result = await request("/api/financial-assistant", {
       method: "POST",
-      body: JSON.stringify({ question: trimmedQuestion }),
+      body: JSON.stringify({ question: trimmedQuestion, useGemini }),
     });
-    answerText.textContent = formatFinancialAssistantAnswer(result);
+    answerText.textContent = result.provider === "gemini"
+      ? result.answer
+      : formatFinancialAssistantAnswer(result);
   } catch (error) {
     answerTurn.classList.add("error");
     answerText.textContent = `I couldn't answer that: ${error.message}`;
@@ -1159,6 +1387,236 @@ async function loadRecurringExpenses() {
   }
 }
 
+function showDebtMessage(message, isError = false) {
+  const element = document.querySelector("#debts-message");
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
+function showDebtFormMessage(message, isError = false) {
+  const element = document.querySelector("#debt-form-message");
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
+function renderDebts() {
+  const owedToMe = debts.filter((debt) => debt.direction === "they-owe-me" && debt.status !== "settled");
+  const iOwe = debts.filter((debt) => debt.direction === "i-owe-them" && debt.status !== "settled");
+  const settled = debts.filter((debt) => debt.status === "settled");
+  const totalRemaining = (records) => records
+    .reduce((sum, debt) => sum + Math.round(debt.remainingAmount * 100), 0);
+  const peopleCount = (records) => new Set(records.map((debt) => debt.personName.toLocaleLowerCase())).size;
+  const countLabel = (records) =>
+    `${peopleCount(records)} ${peopleCount(records) === 1 ? "person" : "people"} · ${records.length} ${records.length === 1 ? "record" : "records"}`;
+
+  document.querySelector("#debt-owed-total").textContent =
+    formatDisplayCents(totalRemaining(owedToMe));
+  document.querySelector("#debt-i-owe-total").textContent =
+    formatDisplayCents(totalRemaining(iOwe));
+  document.querySelector("#debt-owed-count").textContent = countLabel(owedToMe);
+  document.querySelector("#debt-i-owe-count").textContent = countLabel(iOwe);
+  document.querySelector("#debt-settled-count").textContent = String(settled.length);
+
+  renderDebtList("debts-owed", owedToMe);
+  renderDebtList("debts-you-owe", iOwe);
+  renderDebtList("debts-settled", settled);
+}
+
+function renderDebtList(idPrefix, records) {
+  const list = document.querySelector(`#${idPrefix}-list`);
+  list.replaceChildren();
+  document.querySelector(`#${idPrefix}-empty`).hidden = records.length > 0;
+  for (const debt of records) {
+    list.append(createDebtCard(debt));
+  }
+}
+
+function createDebtCard(debt) {
+  const card = document.createElement("article");
+  card.className = "debt-card";
+
+  const heading = document.createElement("div");
+  heading.className = "debt-card-heading";
+  const person = document.createElement("strong");
+  person.textContent = debt.personName;
+  const status = document.createElement("span");
+  status.className = `debt-status ${debt.status}`;
+  status.textContent = debt.status === "settled"
+    ? "Fully paid"
+    : debt.status === "partially-paid" ? "Partially paid" : "Unpaid";
+  heading.append(person, status);
+
+  const reason = document.createElement("p");
+  reason.className = "debt-card-reason";
+  reason.textContent = debt.description || "Personal debt";
+  const date = document.createElement("small");
+  date.className = "debt-card-date";
+  date.textContent = `Recorded ${formatDate(debt.date)}`;
+
+  const balance = document.createElement("div");
+  balance.className = "debt-balance";
+  for (const [label, value, className] of [
+    ["Original", debt.amount, ""],
+    ["Paid", debt.paidAmount, ""],
+    ["Remaining", debt.remainingAmount, "remaining"],
+  ]) {
+    const item = document.createElement("div");
+    const itemLabel = document.createElement("span");
+    itemLabel.textContent = label;
+    const itemAmount = document.createElement("strong");
+    itemAmount.className = className;
+    itemAmount.textContent = formatAmount(convertFromInr(value));
+    item.append(itemLabel, itemAmount);
+    balance.append(item);
+  }
+
+  card.append(heading, reason, date, balance);
+  if (debt.payments.length) {
+    const history = document.createElement("details");
+    history.className = "debt-payment-history";
+    const summary = document.createElement("summary");
+    summary.textContent = `Payment history · ${debt.payments.length}`;
+    const payments = document.createElement("ul");
+    for (const payment of debt.payments) {
+      const item = document.createElement("li");
+      item.textContent = `${formatDate(payment.date)} · ${formatAmount(convertFromInr(payment.amount))}`;
+      payments.append(item);
+    }
+    history.append(summary, payments);
+    card.append(history);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "debt-card-actions";
+  if (debt.status !== "settled") {
+    const addPayment = document.createElement("button");
+    addPayment.className = "row-action";
+    addPayment.type = "button";
+    addPayment.textContent = payingDebtId === debt.id ? "Cancel payment" : "Record payment";
+    addPayment.addEventListener("click", () => {
+      payingDebtId = payingDebtId === debt.id ? null : debt.id;
+      renderDebts();
+    });
+    actions.append(addPayment);
+  }
+  const remove = document.createElement("button");
+  remove.className = "row-action delete";
+  remove.type = "button";
+  remove.textContent = "Delete";
+  remove.addEventListener("click", () => deleteDebt(debt));
+  actions.append(remove);
+  card.append(actions);
+
+  if (payingDebtId === debt.id) {
+    card.append(createDebtPaymentForm(debt));
+  }
+  return card;
+}
+
+function createDebtPaymentForm(debt) {
+  const form = document.createElement("form");
+  form.className = "debt-payment-form";
+  const amountId = `debt-payment-amount-${debt.id}`;
+  const amountLabel = document.createElement("label");
+  amountLabel.className = "field-label";
+  amountLabel.htmlFor = amountId;
+  amountLabel.textContent = "Payment amount";
+  const amountWrap = document.createElement("div");
+  amountWrap.className = "amount-input-wrap";
+  const currencySymbol = document.createElement("span");
+  currencySymbol.className = "debt-payment-currency-symbol";
+  currencySymbol.textContent = CURRENCY_SYMBOLS[currency];
+  const amount = document.createElement("input");
+  amount.id = amountId;
+  amount.className = "debt-payment-amount";
+  amount.type = "number";
+  amount.min = "0.01";
+  amount.max = convertFromInr(debt.remainingAmount).toFixed(2);
+  amount.step = "0.01";
+  amount.placeholder = "0.00";
+  amount.required = true;
+  amountWrap.append(currencySymbol, amount);
+
+  const dateId = `debt-payment-date-${debt.id}`;
+  const dateLabel = document.createElement("label");
+  dateLabel.className = "field-label";
+  dateLabel.htmlFor = dateId;
+  dateLabel.textContent = "Payment date";
+  const date = document.createElement("input");
+  date.id = dateId;
+  date.type = "date";
+  date.min = debt.date;
+  date.value = localDateValue() < debt.date ? debt.date : localDateValue();
+  date.required = true;
+
+  const message = document.createElement("p");
+  message.className = "form-message";
+  message.setAttribute("role", "status");
+  const actions = document.createElement("div");
+  actions.className = "form-actions";
+  const submit = document.createElement("button");
+  submit.className = "primary-button";
+  submit.type = "submit";
+  submit.textContent = "Save payment";
+  actions.append(submit);
+  form.append(amountLabel, amountWrap, dateLabel, date, actions, message);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    try {
+      const saved = await request(`/api/debts/${encodeURIComponent(debt.id)}/payments`, {
+        method: "POST",
+        body: JSON.stringify({ amount: Number(amount.value), currency, date: date.value }),
+      });
+      debts = debts.map((item) => item.id === saved.id ? saved : item);
+      payingDebtId = null;
+      renderDebts();
+      showDebtMessage(
+        saved.status === "settled"
+          ? `${saved.personName}'s record is fully paid.`
+          : `Payment recorded for ${saved.personName}.`,
+      );
+    } catch (error) {
+      message.textContent = error.message;
+      message.classList.add("error");
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  return form;
+}
+
+async function loadDebts() {
+  try {
+    debts = await request("/api/debts");
+    renderDebts();
+    showDebtMessage("");
+  } catch (error) {
+    debts = [];
+    renderDebts();
+    showDebtMessage(`Could not load debt records: ${error.message}`, true);
+  }
+}
+
+async function deleteDebt(debt) {
+  if (!window.confirm(`Delete ${debt.personName}'s debt record and all its payment history?`)) return;
+  try {
+    await request(`/api/debts/${encodeURIComponent(debt.id)}`, { method: "DELETE" });
+    debts = debts.filter((item) => item.id !== debt.id);
+    if (payingDebtId === debt.id) payingDebtId = null;
+    renderDebts();
+    showDebtMessage(`${debt.personName}'s debt record was deleted.`);
+  } catch (error) {
+    showDebtMessage(error.message, true);
+  }
+}
+
+function resetDebtForm() {
+  debtForm.reset();
+  debtDateInput.value = localDateValue();
+  showDebtFormMessage("");
+}
+
 function resetRecurringExpenseForm() {
   editingRecurringExpenseId = null;
   recurringExpenseForm.reset();
@@ -1175,6 +1633,7 @@ function startRecurringExpenseEditing(schedule) {
   recurringExpenseCategoryInput.value = schedule.category;
   recurringExpenseAmountInput.value = convertFromInr(schedule.amount).toFixed(2);
   recurringExpenseFrequencyInput.value = schedule.frequency;
+  recurringExpenseTypeInput.value = schedule.expenseType || "";
   recurringExpenseStartInput.value = schedule.startDate;
   recurringExpenseEndInput.value = schedule.endDate || "";
   document.querySelector("#recurring-expense-form-title").textContent = `Edit ${schedule.description || schedule.category}`;
@@ -1300,6 +1759,8 @@ form.addEventListener("submit", async (event) => {
     category: categoryInput.value,
     date: dateInput.value,
     description: descriptionInput.value,
+    notes: notesInput.value,
+    expenseType: expenseTypeInput.value || null,
   };
   try {
     const saved = await request(
@@ -1309,6 +1770,7 @@ form.addEventListener("submit", async (event) => {
         body: JSON.stringify(payload),
       },
     );
+    const expenseTypeSaved = saved.expenseType === payload.expenseType;
     if (editingId) {
       expenses = expenses.map((expense) => expense.id === editingId ? saved : expense);
     } else {
@@ -1319,7 +1781,10 @@ form.addEventListener("submit", async (event) => {
     await loadSpendingComparison();
     await loadExpenseCalendar();
     await loadExpenseForecast();
-    showMessage("Expense saved.");
+    showMessage(expenseTypeSaved
+      ? "Expense saved."
+      : "Expense saved, but this server did not save its Valuable/Poor label. Restart Node.js, then edit this transaction to label it.",
+    !expenseTypeSaved);
   } catch (error) {
     showMessage(error.message, true);
   } finally {
@@ -1328,6 +1793,10 @@ form.addEventListener("submit", async (event) => {
 });
 
 cancelButton.addEventListener("click", resetForm);
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light", false);
+themeToggle.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
 budgetMonthInput.value = localDateValue().slice(0, 7);
 budgetMonthInput.addEventListener("change", () => {
   if (!budgetMonthInput.value) budgetMonthInput.value = localDateValue().slice(0, 7);
@@ -1406,6 +1875,7 @@ recurringExpenseForm.addEventListener("submit", async (event) => {
     category: recurringExpenseCategoryInput.value,
     amount: Number(recurringExpenseAmountInput.value),
     frequency: recurringExpenseFrequencyInput.value,
+    expenseType: recurringExpenseTypeInput.value || null,
     startDate: recurringExpenseStartInput.value,
     endDate: recurringExpenseEndInput.value || null,
     currency,
@@ -1433,6 +1903,32 @@ recurringExpenseForm.addEventListener("submit", async (event) => {
     showRecurringExpenseFormMessage(error.message, true);
   } finally {
     recurringExpenseSubmitButton.disabled = false;
+  }
+});
+debtForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showDebtFormMessage("");
+  debtSubmitButton.disabled = true;
+  try {
+    const saved = await request("/api/debts", {
+      method: "POST",
+      body: JSON.stringify({
+        personName: debtPersonNameInput.value,
+        direction: debtDirectionInput.value,
+        amount: Number(debtAmountInput.value),
+        currency,
+        date: debtDateInput.value,
+        description: debtDescriptionInput.value,
+      }),
+    });
+    debts.unshift(saved);
+    resetDebtForm();
+    renderDebts();
+    showDebtMessage(`Debt record for ${saved.personName} saved.`);
+  } catch (error) {
+    showDebtFormMessage(error.message, true);
+  } finally {
+    debtSubmitButton.disabled = false;
   }
 });
 savingsGoalForm.addEventListener("submit", async (event) => {
@@ -1477,7 +1973,13 @@ for (const selector of ["#search-input", "#category-filter", "#month-filter"]) {
 document.querySelector("#clear-filters").addEventListener("click", () => {
   document.querySelector("#search-input").value = "";
   document.querySelector("#category-filter").value = "";
+  document.querySelector("#expense-value-filter").value = "";
   document.querySelector("#month-filter").value = "";
+  renderExpenses();
+});
+document.querySelector("#expense-value-filter").addEventListener("change", renderExpenses);
+document.querySelector("#review-unclassified-expenses").addEventListener("click", () => {
+  document.querySelector("#expense-value-filter").value = "unclassified";
   renderExpenses();
 });
 assistantForm.addEventListener("submit", (event) => {
@@ -1500,6 +2002,7 @@ document.querySelector("#budget-currency-symbol").textContent = CURRENCY_SYMBOLS
 document.querySelector("#savings-goal-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 document.querySelector("#savings-goal-saved-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+document.querySelector("#debt-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 currencySelect.addEventListener("change", () => {
   const previousCurrency = currency;
   const nextCurrency = currencySelect.value;
@@ -1511,12 +2014,24 @@ currencySelect.addEventListener("change", () => {
   if (Number.isFinite(budgetInputAmount) && budgetInputAmount > 0) {
     budgetAmountInput.value = ((budgetInputAmount / exchangeRates.rates[previousCurrency]) * exchangeRates.rates[nextCurrency]).toFixed(2);
   }
-  for (const input of [savingsGoalTargetInput, savingsGoalSavedInput, recurringExpenseAmountInput]) {
+  for (const input of [
+    savingsGoalTargetInput,
+    savingsGoalSavedInput,
+    recurringExpenseAmountInput,
+    debtAmountInput,
+    ...document.querySelectorAll(".debt-payment-amount"),
+  ]) {
     const value = Number(input.value);
     if (input.value !== "" && Number.isFinite(value) && value >= 0) {
       input.value = ((value / exchangeRates.rates[previousCurrency]) * exchangeRates.rates[nextCurrency]).toFixed(2);
     }
   }
+  const paymentDraft = document.querySelector(".debt-payment-form")
+    ? {
+      amount: document.querySelector(".debt-payment-amount").value,
+      date: document.querySelector(".debt-payment-form input[type='date']").value,
+    }
+    : null;
   currency = nextCurrency;
   localStorage.setItem(CURRENCY_KEY, currency);
   document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
@@ -1524,17 +2039,24 @@ currencySelect.addEventListener("change", () => {
   document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   document.querySelector("#savings-goal-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   document.querySelector("#savings-goal-saved-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
-  document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+  document.querySelector("#debt-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   updateConversionPreview();
   updateBudgetConversionPreview();
   render();
+  renderDebts();
+  if (paymentDraft) {
+    document.querySelector(".debt-payment-amount").value = paymentDraft.amount;
+    document.querySelector(".debt-payment-form input[type='date']").value = paymentDraft.date;
+  }
 });
 amountInput.addEventListener("input", updateConversionPreview);
 loadBudgets();
 loadExpenseCalendar();
 loadExpenseForecast();
 loadRecurringExpenses();
+loadDebts();
 loadSavingsGoals();
+loadFinancialAssistantStatus();
 document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 document.querySelector("#today-label").textContent = new Intl.DateTimeFormat(undefined, {
   weekday: "long",
@@ -1543,6 +2065,7 @@ document.querySelector("#today-label").textContent = new Intl.DateTimeFormat(und
   year: "numeric",
 }).format(new Date());
 dateInput.value = localDateValue();
+debtDateInput.value = localDateValue();
 
 request("/api/expenses")
   .then((result) => {
@@ -1567,6 +2090,8 @@ request("/api/exchange-rates")
     currency = currencySelect.value;
     document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
     document.querySelector("#budget-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+    document.querySelector("#debt-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+    renderDebts();
     updateRateStatus();
     updateConversionPreview();
     updateBudgetConversionPreview();
@@ -1584,6 +2109,8 @@ request("/api/exchange-rates")
     document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
     document.querySelector("#budget-currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
     document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
+    document.querySelector("#debt-currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
+    renderDebts();
     updateConversionPreview();
     updateBudgetConversionPreview();
     render();
