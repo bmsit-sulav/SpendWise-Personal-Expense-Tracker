@@ -6,6 +6,7 @@ const routes = {
   "/budgets": { page: "budgets", title: "Monthly budgets — SpendWise" },
   "/savings-goals": { page: "savings-goals", title: "Savings goals — SpendWise" },
   "/calendar": { page: "calendar", title: "Expense calendar — SpendWise" },
+  "/recurring-expenses": { page: "recurring-expenses", title: "Recurring expenses — SpendWise" },
 };
 
 const route = routes[window.location.pathname] || routes["/"];

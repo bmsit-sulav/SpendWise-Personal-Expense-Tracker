@@ -160,4 +160,79 @@ function validateBudgetMonth(month) {
   return month;
 }
 
-module.exports = { validateExpense, validateBudget, validateSavingsGoal, validateBudgetMonth };
+function validateRecurringExpense(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw invalid("Send a recurring expense object.");
+  }
+
+  const amount = input.amount;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    throw invalid("Amount must be a positive number.");
+  }
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isSafeInteger(amountCents) || Math.abs(amount * 100 - amountCents) > 1e-7) {
+    throw invalid("Amount must have no more than two decimal places.");
+  }
+
+  const currency = input.currency === undefined ? "INR" : input.currency;
+  if (!SUPPORTED_CURRENCIES.includes(currency)) {
+    throw invalid(`Currency must be one of: ${SUPPORTED_CURRENCIES.join(", ")}.`);
+  }
+  if (typeof input.category !== "string" || !input.category.trim()) {
+    throw invalid("Choose a category.");
+  }
+  const category = input.category.trim();
+  if (category.length > 50) {
+    throw invalid("Category must be 50 characters or fewer.");
+  }
+
+  const description = input.description === undefined ? "" : input.description;
+  if (typeof description !== "string" || description.length > 200) {
+    throw invalid("Description must be 200 characters or fewer.");
+  }
+
+  if (!["weekly", "monthly"].includes(input.frequency)) {
+    throw invalid("Frequency must be weekly or monthly.");
+  }
+
+  function validateDate(value, label) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw invalid(`${label} must use the YYYY-MM-DD format.`);
+    }
+    const [year, month, day] = value.split("-").map(Number);
+    const parsedDate = new Date(Date.UTC(year, month - 1, day));
+    if (
+      parsedDate.getUTCFullYear() !== year ||
+      parsedDate.getUTCMonth() !== month - 1 ||
+      parsedDate.getUTCDate() !== day
+    ) {
+      throw invalid(`Enter a real calendar date for ${label.toLowerCase()}.`);
+    }
+    return value;
+  }
+
+  const startDate = validateDate(input.startDate, "Start date");
+  const endDate = input.endDate ? validateDate(input.endDate, "End date") : null;
+  if (endDate && endDate < startDate) {
+    throw invalid("End date cannot be before the start date.");
+  }
+
+  return {
+    amountCents,
+    currency,
+    category,
+    description: description.trim(),
+    frequency: input.frequency,
+    startDate,
+    endDate,
+    active: input.active !== false,
+  };
+}
+
+module.exports = {
+  validateExpense,
+  validateBudget,
+  validateSavingsGoal,
+  validateBudgetMonth,
+  validateRecurringExpense,
+};

@@ -4,12 +4,14 @@ const path = require("node:path");
 const { createStore } = require("./store");
 const { createBudgetStore } = require("./budget-store");
 const { createSavingsGoalStore } = require("./savings-goal-store");
+const { createRecurringExpenseStore } = require("./recurring-expense-store");
 const { calculateSavingsPlan } = require("./savings-goal-plan");
 const {
   validateExpense,
   validateBudget,
   validateSavingsGoal,
   validateBudgetMonth,
+  validateRecurringExpense,
 } = require("./validation");
 const { createExchangeRateService } = require("./exchange-rates");
 const { createSpendingComparison } = require("./spending-comparison");
@@ -22,6 +24,7 @@ const DEFAULT_PUBLIC_DIR = path.join(ROOT, "public");
 const DEFAULT_DATA_FILE = path.join(ROOT, "data", "expenses.json");
 const DEFAULT_BUDGETS_FILE = path.join(ROOT, "data", "budgets.json");
 const DEFAULT_SAVINGS_GOALS_FILE = path.join(ROOT, "data", "savings-goals.json");
+const DEFAULT_RECURRING_EXPENSES_FILE = path.join(ROOT, "data", "recurring-expenses.json");
 const MAX_BODY_BYTES = 1024 * 1024;
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
@@ -102,6 +105,9 @@ function createApp(options = {}) {
   const store = createStore(options.dataFile || DEFAULT_DATA_FILE);
   const budgetStore = createBudgetStore(options.budgetsFile || DEFAULT_BUDGETS_FILE);
   const savingsGoalStore = createSavingsGoalStore(options.savingsGoalsFile || DEFAULT_SAVINGS_GOALS_FILE);
+  const recurringExpenseStore = createRecurringExpenseStore(
+    options.recurringExpensesFile || DEFAULT_RECURRING_EXPENSES_FILE,
+  );
   const exchangeRates = createExchangeRateService({
     cacheFile: options.ratesFile,
     fetchRates: options.fetchRates,
@@ -219,9 +225,80 @@ function createApp(options = {}) {
         sendJson(response, 200, { deleted: true });
         return;
       }
+      if (pathname === "/api/recurring-expenses" && request.method === "GET") {
+        sendJson(response, 200, await recurringExpenseStore.list());
+        return;
+      }
+      if (pathname === "/api/recurring-expenses" && request.method === "POST") {
+        const fields = await toStoredRecurringExpense(
+          validateRecurringExpense(await readJson(request)),
+          exchangeRates,
+        );
+        sendJson(response, 201, await recurringExpenseStore.create(fields));
+        return;
+      }
+      if (pathname === "/api/recurring-expenses/process" && request.method === "POST") {
+        const today = localDateValue(options.now ? options.now() : new Date());
+        const result = await recurringExpenseStore.process(today, async (schedule, dueDate) => {
+          await store.create({
+            amountCents: schedule.amountCents,
+            category: schedule.category,
+            date: dueDate,
+            description: schedule.description,
+            recurringId: schedule.id,
+            recurringOccurrenceDate: dueDate,
+          });
+        });
+        sendJson(response, 200, result);
+        return;
+      }
+      const recurringExpenseMatch = pathname.match(/^\/api\/recurring-expenses\/([^/]+)$/);
+      if (recurringExpenseMatch && request.method === "PUT") {
+        const fields = await toStoredRecurringExpense(
+          validateRecurringExpense(await readJson(request)),
+          exchangeRates,
+        );
+        const schedule = await recurringExpenseStore.update(
+          decodeURIComponent(recurringExpenseMatch[1]),
+          fields,
+        );
+        if (!schedule) {
+          sendJson(response, 404, { error: "Recurring expense not found." });
+          return;
+        }
+        sendJson(response, 200, schedule);
+        return;
+      }
+      if (recurringExpenseMatch && request.method === "DELETE") {
+        const removed = await recurringExpenseStore.remove(decodeURIComponent(recurringExpenseMatch[1]));
+        if (!removed) {
+          sendJson(response, 404, { error: "Recurring expense not found." });
+          return;
+        }
+        sendJson(response, 200, { deleted: true });
+        return;
+      }
+      if (recurringExpenseMatch && request.method === "PATCH") {
+        const body = await readJson(request);
+        if (typeof body.active !== "boolean") {
+          const error = new Error("Active must be true or false.");
+          error.statusCode = 400;
+          throw error;
+        }
+        const schedule = await recurringExpenseStore.setActive(
+          decodeURIComponent(recurringExpenseMatch[1]),
+          body.active,
+        );
+        if (!schedule) {
+          sendJson(response, 404, { error: "Recurring expense not found." });
+          return;
+        }
+        sendJson(response, 200, schedule);
+        return;
+      }
       if (
         request.method === "GET" &&
-        ["/comparison", "/budgets", "/savings-goals", "/calendar", "/forecasting", "/assistant"].includes(pathname)
+        ["/comparison", "/budgets", "/savings-goals", "/calendar", "/forecasting", "/assistant", "/recurring-expenses"].includes(pathname)
       ) {
         await serveStatic(request, response, publicDir, "/");
         return;
@@ -305,6 +382,16 @@ async function toStoredSavingsGoal(fields, exchangeRates) {
     ...goal,
     targetCents: Math.round(goal.targetCents / rates.rates[currency]),
     savedCents: Math.round(goal.savedCents / rates.rates[currency]),
+  };
+}
+
+async function toStoredRecurringExpense(fields, exchangeRates) {
+  const { currency, amountCents, ...schedule } = fields;
+  if (currency === "INR") return { ...schedule, amountCents };
+  const rates = await exchangeRates.getRates();
+  return {
+    ...schedule,
+    amountCents: Math.round(amountCents / rates.rates[currency]),
   };
 }
 

@@ -23,6 +23,7 @@ async function withServer(run, options = {}) {
     dataFile: path.join(directory, "expenses.json"),
     budgetsFile: path.join(directory, "budgets.json"),
     savingsGoalsFile: path.join(directory, "savings-goals.json"),
+    recurringExpensesFile: path.join(directory, "recurring-expenses.json"),
     ratesFile: path.join(directory, "exchange-rates.json"),
     ...options,
   });
@@ -49,6 +50,69 @@ async function json(response) {
   return response.json();
 }
 
+test("creates, processes, pauses, and deletes recurring expenses", async () => {
+  await withServer(async (baseUrl) => {
+    const created = await fetch(`${baseUrl}/api/recurring-expenses`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        amount: 25,
+        category: "Utilities",
+        description: "Internet",
+        frequency: "monthly",
+        startDate: "2026-11-01",
+        endDate: "2027-01-01",
+      }),
+    });
+    assert.equal(created.status, 201);
+    const schedule = await json(created);
+    assert.equal(schedule.nextDate, "2026-11-01");
+
+    const processed = await fetch(`${baseUrl}/api/recurring-expenses/process`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(processed.status, 200);
+    const result = await json(processed);
+    assert.equal(result.generated, 2);
+
+    const expenses = await json(await fetch(`${baseUrl}/api/expenses`));
+    assert.equal(expenses.length, 2);
+    assert.equal(expenses[0].recurringId, schedule.id);
+
+    const paused = await fetch(`${baseUrl}/api/recurring-expenses/${schedule.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ active: false }),
+    });
+    assert.equal(paused.status, 200);
+    assert.equal((await json(paused)).active, false);
+
+    const removed = await fetch(`${baseUrl}/api/recurring-expenses/${schedule.id}`, {
+      method: "DELETE",
+    });
+    assert.equal(removed.status, 200);
+  }, { now: () => new Date(2026, 11, 12, 12) });
+});
+
+test("validates recurring expense schedules", async () => {
+  await withServer(async (baseUrl) => {
+    const invalid = await fetch(`${baseUrl}/api/recurring-expenses`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        amount: 10,
+        category: "Utilities",
+        description: "Internet",
+        frequency: "daily",
+        startDate: "2026-11-01",
+      }),
+    });
+    assert.equal(invalid.status, 400);
+  });
+});
+
 test("serves the browser app and starts with an empty ledger", async () => {
   await withServer(async (baseUrl) => {
     const page = await fetch(baseUrl);
@@ -56,7 +120,7 @@ test("serves the browser app and starts with an empty ledger", async () => {
     assert.match(page.headers.get("content-type"), /text\/html/);
     assert.match(await page.text(), /page-route\.js/);
 
-    for (const route of ["/comparison", "/forecasting", "/assistant", "/budgets", "/savings-goals", "/calendar"]) {
+    for (const route of ["/comparison", "/forecasting", "/assistant", "/budgets", "/savings-goals", "/calendar", "/recurring-expenses"]) {
       const featurePage = await fetch(`${baseUrl}${route}`);
       assert.equal(featurePage.status, 200);
       assert.match(featurePage.headers.get("content-type"), /text\/html/);

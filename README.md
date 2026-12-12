@@ -44,6 +44,7 @@ SpendWise is a local-first expense tracker for recording everyday purchases, rev
 - Use INR, USD, EUR, GBP, or NPR for display and expense entry. Values are stored in INR.
 - Keep expenses, budgets, savings goals, and cached exchange rates in local files.
 - Open the overview, spending comparison, expense forecasting, financial assistant, budgets, savings goals, and expense calendar as separate pages.
+- Schedule weekly or monthly recurring expenses, pause or resume schedules, edit dates and amounts, and generate due entries in the ledger.
 
 ## Requirements
 
@@ -90,7 +91,7 @@ To run without Flask, start the Node.js server and open [http://127.0.0.1:3000](
 npm start
 ```
 
-Feature pages are available at `/comparison`, `/forecasting`, `/assistant`, `/budgets`, `/savings-goals`, and `/calendar` in either serving mode. The overview remains at `/`.
+Feature pages are available at `/comparison`, `/forecasting`, `/assistant`, `/budgets`, `/savings-goals`, `/calendar`, and `/recurring-expenses` in either serving mode. The overview remains at `/`.
 
 To use a different port:
 
@@ -161,6 +162,12 @@ All endpoints are served from the same origin as the browser UI.
 | `PUT` | `/api/savings-goals/:id` | Update a savings goal, including its saved amount |
 | `DELETE` | `/api/savings-goals/:id` | Delete a savings goal |
 | `GET` | `/api/exchange-rates` | Get current or cached rates relative to INR |
+| `GET` | `/api/recurring-expenses` | List recurring expense schedules |
+| `POST` | `/api/recurring-expenses` | Create a weekly or monthly recurring expense |
+| `PUT` | `/api/recurring-expenses/:id` | Update a recurring expense |
+| `PATCH` | `/api/recurring-expenses/:id` | Pause or resume a recurring expense |
+| `DELETE` | `/api/recurring-expenses/:id` | Delete a recurring expense |
+| `POST` | `/api/recurring-expenses/process` | Generate ledger entries for due recurring expenses |
 
 Budget amounts must be positive and have no more than two decimal places. A budget is identified by its month and category; saving the same category again for that month updates its existing budget. Budgets use INR as their storage currency, like expenses.
 
@@ -189,6 +196,8 @@ Create or update a goal with amounts in the selected currency (the API defaults 
 ```
 
 The API stores goal amounts as integer paise and returns `targetAmount` and `savedAmount` in INR. Goal responses include a `plan` with `status`, `monthsRemaining`, and `monthlyCents`.
+
+Recurring expenses are schedules, not automatically created at server startup. Use the recurring-expenses page or `POST /api/recurring-expenses/process` to generate every due entry up to the current date. Processing advances each active schedule while preventing the same date from being generated twice. Paused schedules remain in the ledger and produce no entries until resumed.
 
 ### Create an expense
 
@@ -227,6 +236,7 @@ server/
   financial-assistant.js Local question intent and spending summaries
   savings-goal-store.js   Savings goal persistence
   savings-goal-plan.js    Monthly savings plan calculations
+  recurring-expense-store.js Weekly and monthly recurring expense schedules
   expense-calendar.js     Daily totals, high-spend flags, and recurring patterns
   exchange-rates.js       Rate fetching, validation, caching, and fallback
 test/
@@ -237,6 +247,7 @@ data/
   budgets.json            Monthly category budgets (created at runtime)
   savings-goals.json      Savings goals (created at runtime)
   exchange-rates.json     Local rate cache (created at runtime)
+  recurring-expenses.json Weekly and monthly recurring expense schedules (created at runtime)
 package.json              Start and test scripts
 ```
 
@@ -247,7 +258,7 @@ Files in `data/` are local runtime data and are excluded from Git. Local demo or
 - Expense records, budgets, savings goals, and cached exchange rates are stored as **unencrypted local files**. They are not backed up or synced automatically.
 - There is no authentication or separation between users on the same machine.
 - The default loopback binding limits access to the local computer. If you bind to another network interface, anyone who can reach the server can use its API.
-- There is no database, expense import/export, scheduled recurring-expense entry, or report generation yet. Recurring patterns are detected from existing transaction history only.
+- There is no database, expense import/export, automatic background recurring-expense processing, or report generation yet. Recurring schedules must be processed manually from the app or API. Existing-history recurring patterns are detected separately and do not create schedules.
 
 Protect the computer and the `data/` directory as you would any file containing personal financial information.
 

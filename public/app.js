@@ -36,6 +36,15 @@ const assistantQuestionInput = document.querySelector("#assistant-question");
 const assistantSubmitButton = document.querySelector("#assistant-submit");
 const assistantConversation = document.querySelector("#assistant-conversation");
 const assistantStatus = document.querySelector("#assistant-status");
+const recurringExpenseForm = document.querySelector("#recurring-expense-form");
+const recurringExpenseDescriptionInput = document.querySelector("#recurring-expense-description");
+const recurringExpenseCategoryInput = document.querySelector("#recurring-expense-category");
+const recurringExpenseAmountInput = document.querySelector("#recurring-expense-amount");
+const recurringExpenseFrequencyInput = document.querySelector("#recurring-expense-frequency");
+const recurringExpenseStartInput = document.querySelector("#recurring-expense-start");
+const recurringExpenseEndInput = document.querySelector("#recurring-expense-end");
+const recurringExpenseSubmitButton = document.querySelector("#recurring-expense-submit");
+const recurringExpenseCancelButton = document.querySelector("#recurring-expense-cancel");
 
 const page = window.location.hash === "#transactions"
   ? "transactions"
@@ -49,6 +58,7 @@ const pageLabels = {
   budgets: "Budgets",
   "savings-goals": "Savings goals",
   calendar: "Expense calendar",
+  "recurring-expenses": "Recurring expenses",
 };
 document.querySelector("#breadcrumb-current").textContent = pageLabels[page] || pageLabels.home;
 for (const link of document.querySelectorAll(".nav-link")) {
@@ -61,6 +71,8 @@ for (const link of document.querySelectorAll(".nav-link")) {
 let expenses = [];
 let budgets = [];
 let savingsGoals = [];
+let recurringExpenses = [];
+let editingRecurringExpenseId = null;
 let spendingComparison = null;
 let expenseForecast = null;
 let expenseForecastError = "";
@@ -251,6 +263,7 @@ function resetForm() {
   editingId = null;
   form.reset();
   dateInput.value = localDateValue();
+  recurringExpenseStartInput.value = localDateValue();
   document.querySelector("#form-title").textContent = "Add expense";
   submitButton.innerHTML = 'Save expense <span aria-hidden="true">→</span>';
   cancelButton.hidden = true;
@@ -1071,6 +1084,134 @@ async function deleteSavingsGoal(goal) {
   }
 }
 
+function showRecurringExpenseMessage(message, isError = false) {
+  const element = document.querySelector("#recurring-expenses-message");
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
+function showRecurringExpenseFormMessage(message, isError = false) {
+  const element = document.querySelector("#recurring-expense-form-message");
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
+function renderRecurringExpenses() {
+  const list = document.querySelector("#recurring-expense-list");
+  list.replaceChildren();
+  list.hidden = recurringExpenses.length === 0;
+  document.querySelector("#recurring-expenses-empty").hidden = recurringExpenses.length > 0;
+
+  for (const schedule of recurringExpenses) {
+    const card = document.createElement("article");
+    card.className = `recurring-expense-card ${schedule.active ? "" : "paused"}`;
+    const heading = document.createElement("div");
+    heading.className = "recurring-expense-card-heading";
+    const title = document.createElement("strong");
+    title.textContent = schedule.description || schedule.category;
+    const status = document.createElement("span");
+    status.className = `recurring-expense-status ${schedule.active ? "active" : "paused"}`;
+    status.textContent = schedule.active ? "Active" : "Paused";
+    heading.append(title, status);
+
+    const details = document.createElement("div");
+    details.className = "recurring-expense-details";
+    const amount = document.createElement("strong");
+    amount.textContent = formatAmount(convertFromInr(schedule.amount));
+    const cadence = document.createElement("span");
+    cadence.textContent = `${schedule.category} · ${schedule.frequency === "weekly" ? "Weekly" : "Monthly"}`;
+    const next = document.createElement("span");
+    next.textContent = `Next: ${formatDate(schedule.nextDate)}${schedule.endDate ? ` · Until ${formatDate(schedule.endDate)}` : ""}`;
+    details.append(amount, cadence, next);
+
+    const actions = document.createElement("div");
+    actions.className = "recurring-expense-actions";
+    const toggle = document.createElement("button");
+    toggle.className = "row-action";
+    toggle.type = "button";
+    toggle.textContent = schedule.active ? "Pause" : "Resume";
+    toggle.addEventListener("click", () => toggleRecurringExpense(schedule));
+    const edit = document.createElement("button");
+    edit.className = "row-action";
+    edit.type = "button";
+    edit.textContent = "Edit";
+    edit.addEventListener("click", () => startRecurringExpenseEditing(schedule));
+    const remove = document.createElement("button");
+    remove.className = "row-action delete";
+    remove.type = "button";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", () => deleteRecurringExpense(schedule));
+    actions.append(toggle, edit, remove);
+    card.append(heading, details, actions);
+    list.append(card);
+  }
+}
+
+async function loadRecurringExpenses() {
+  try {
+    recurringExpenses = await request("/api/recurring-expenses");
+    renderRecurringExpenses();
+    showRecurringExpenseMessage("");
+  } catch (error) {
+    recurringExpenses = [];
+    renderRecurringExpenses();
+    showRecurringExpenseMessage(`Could not load recurring expenses: ${error.message}`, true);
+  }
+}
+
+function resetRecurringExpenseForm() {
+  editingRecurringExpenseId = null;
+  recurringExpenseForm.reset();
+  recurringExpenseStartInput.value = localDateValue();
+  document.querySelector("#recurring-expense-form-title").textContent = "Add a recurring expense";
+  recurringExpenseSubmitButton.innerHTML = 'Save schedule <span aria-hidden="true">→</span>';
+  recurringExpenseCancelButton.hidden = true;
+  showRecurringExpenseFormMessage("");
+}
+
+function startRecurringExpenseEditing(schedule) {
+  editingRecurringExpenseId = schedule.id;
+  recurringExpenseDescriptionInput.value = schedule.description;
+  recurringExpenseCategoryInput.value = schedule.category;
+  recurringExpenseAmountInput.value = convertFromInr(schedule.amount).toFixed(2);
+  recurringExpenseFrequencyInput.value = schedule.frequency;
+  recurringExpenseStartInput.value = schedule.startDate;
+  recurringExpenseEndInput.value = schedule.endDate || "";
+  document.querySelector("#recurring-expense-form-title").textContent = `Edit ${schedule.description || schedule.category}`;
+  recurringExpenseSubmitButton.textContent = "Save changes";
+  recurringExpenseCancelButton.hidden = false;
+  showRecurringExpenseFormMessage("");
+  recurringExpenseForm.scrollIntoView({ behavior: "smooth", block: "center" });
+  recurringExpenseDescriptionInput.focus({ preventScroll: true });
+}
+
+async function toggleRecurringExpense(schedule) {
+  try {
+    const saved = await request(`/api/recurring-expenses/${encodeURIComponent(schedule.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ active: !schedule.active }),
+    });
+    recurringExpenses = recurringExpenses.map((item) => item.id === saved.id ? saved : item);
+    renderRecurringExpenses();
+    showRecurringExpenseMessage(saved.active ? "Recurring expense resumed." : "Recurring expense paused.");
+  } catch (error) {
+    showRecurringExpenseMessage(error.message, true);
+  }
+}
+
+async function deleteRecurringExpense(schedule) {
+  if (!window.confirm(`Delete the "${schedule.description || schedule.category}" recurring expense?`)) return;
+  try {
+    await request(`/api/recurring-expenses/${encodeURIComponent(schedule.id)}`, { method: "DELETE" });
+    recurringExpenses = recurringExpenses.filter((item) => item.id !== schedule.id);
+    if (editingRecurringExpenseId === schedule.id) resetRecurringExpenseForm();
+    renderRecurringExpenses();
+    showRecurringExpenseMessage("Recurring expense deleted.");
+  } catch (error) {
+    showRecurringExpenseMessage(error.message, true);
+  }
+}
+
 async function loadBudgets() {
   const month = selectedBudgetMonth();
   try {
@@ -1233,6 +1374,67 @@ budgetForm.addEventListener("submit", async (event) => {
 });
 
 savingsGoalCancelButton.addEventListener("click", resetSavingsGoalForm);
+recurringExpenseCancelButton.addEventListener("click", resetRecurringExpenseForm);
+document.querySelector("#process-recurring").addEventListener("click", async () => {
+  const button = document.querySelector("#process-recurring");
+  button.disabled = true;
+  try {
+    const result = await request("/api/recurring-expenses/process", { method: "POST", body: "{}" });
+    recurringExpenses = result.schedules;
+    renderRecurringExpenses();
+    await request("/api/expenses").then((resultExpenses) => {
+      expenses = resultExpenses;
+      render();
+    });
+    showRecurringExpenseMessage(
+      result.generated
+        ? `${result.generated} due expense${result.generated === 1 ? " was" : "s were"} generated.`
+        : "No recurring expenses are currently due.",
+    );
+  } catch (error) {
+    showRecurringExpenseMessage(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+recurringExpenseForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showRecurringExpenseFormMessage("");
+  recurringExpenseSubmitButton.disabled = true;
+  const payload = {
+    description: recurringExpenseDescriptionInput.value,
+    category: recurringExpenseCategoryInput.value,
+    amount: Number(recurringExpenseAmountInput.value),
+    frequency: recurringExpenseFrequencyInput.value,
+    startDate: recurringExpenseStartInput.value,
+    endDate: recurringExpenseEndInput.value || null,
+    currency,
+  };
+  try {
+    const saved = await request(
+      editingRecurringExpenseId
+        ? `/api/recurring-expenses/${encodeURIComponent(editingRecurringExpenseId)}`
+        : "/api/recurring-expenses",
+      {
+        method: editingRecurringExpenseId ? "PUT" : "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+    if (editingRecurringExpenseId) {
+      recurringExpenses = recurringExpenses.map((item) => item.id === saved.id ? saved : item);
+    } else {
+      recurringExpenses.push(saved);
+    }
+    resetRecurringExpenseForm();
+    recurringExpenses.sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+    renderRecurringExpenses();
+    showRecurringExpenseMessage("Recurring expense saved.");
+  } catch (error) {
+    showRecurringExpenseFormMessage(error.message, true);
+  } finally {
+    recurringExpenseSubmitButton.disabled = false;
+  }
+});
 savingsGoalForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   showSavingsGoalFormMessage("");
@@ -1297,6 +1499,7 @@ currency = currencySelect.value;
 document.querySelector("#budget-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 document.querySelector("#savings-goal-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 document.querySelector("#savings-goal-saved-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 currencySelect.addEventListener("change", () => {
   const previousCurrency = currency;
   const nextCurrency = currencySelect.value;
@@ -1308,7 +1511,7 @@ currencySelect.addEventListener("change", () => {
   if (Number.isFinite(budgetInputAmount) && budgetInputAmount > 0) {
     budgetAmountInput.value = ((budgetInputAmount / exchangeRates.rates[previousCurrency]) * exchangeRates.rates[nextCurrency]).toFixed(2);
   }
-  for (const input of [savingsGoalTargetInput, savingsGoalSavedInput]) {
+  for (const input of [savingsGoalTargetInput, savingsGoalSavedInput, recurringExpenseAmountInput]) {
     const value = Number(input.value);
     if (input.value !== "" && Number.isFinite(value) && value >= 0) {
       input.value = ((value / exchangeRates.rates[previousCurrency]) * exchangeRates.rates[nextCurrency]).toFixed(2);
@@ -1318,8 +1521,10 @@ currencySelect.addEventListener("change", () => {
   localStorage.setItem(CURRENCY_KEY, currency);
   document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   document.querySelector("#budget-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+  document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   document.querySelector("#savings-goal-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   document.querySelector("#savings-goal-saved-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
+  document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
   updateConversionPreview();
   updateBudgetConversionPreview();
   render();
@@ -1328,6 +1533,8 @@ amountInput.addEventListener("input", updateConversionPreview);
 loadBudgets();
 loadExpenseCalendar();
 loadExpenseForecast();
+loadRecurringExpenses();
+loadSavingsGoals();
 document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS[currency];
 document.querySelector("#today-label").textContent = new Intl.DateTimeFormat(undefined, {
   weekday: "long",
@@ -1376,6 +1583,7 @@ request("/api/exchange-rates")
     status.textContent = "Exchange rates unavailable · INR only";
     document.querySelector("#currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
     document.querySelector("#budget-currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
+    document.querySelector("#recurring-expense-currency-symbol").textContent = CURRENCY_SYMBOLS.INR;
     updateConversionPreview();
     updateBudgetConversionPreview();
     render();

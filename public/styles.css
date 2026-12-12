@@ -1045,6 +1045,78 @@ html[data-page="calendar"] .expense-calendar-panel {
 }
 
 .forecasting-panel { margin-top: 20px; }
+.recurring-expenses-panel { display: none; }
+html[data-page="recurring-expenses"] .recurring-expenses-panel {
+  display: block;
+  margin-top: 30px;
+}
+html[data-page="recurring-expenses"] #overview,
+html[data-page="recurring-expenses"] .stats-grid,
+html[data-page="recurring-expenses"] #comparison,
+html[data-page="recurring-expenses"] #forecasting,
+html[data-page="recurring-expenses"] #financial-assistant,
+html[data-page="recurring-expenses"] #expense-calendar,
+html[data-page="recurring-expenses"] #budgets,
+html[data-page="recurring-expenses"] #savings-goals,
+html[data-page="recurring-expenses"] .content-grid {
+  display: none;
+}
+.recurring-expenses-heading { align-items: flex-start; }
+.recurring-expenses-heading .eyebrow { margin-bottom: 6px; }
+.recurring-expenses-intro { margin: 7px 0 0; color: #78827a; font-size: 12px; }
+.recurring-expenses-message { min-height: 18px; color: #667067; font-size: 13px; }
+.recurring-expenses-message.error { color: #9a3b32; }
+.recurring-expenses-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+.recurring-expense-list { display: grid; gap: 10px; }
+.recurring-expense-card {
+  border: 1px solid #e2e7e1;
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+}
+.recurring-expense-card.paused { background: #f7f8f6; }
+.recurring-expense-card-heading,
+.recurring-expense-details,
+.recurring-expense-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.recurring-expense-card-heading { justify-content: space-between; }
+.recurring-expense-details { flex-wrap: wrap; margin-top: 10px; color: #667067; font-size: 13px; }
+.recurring-expense-details strong { color: #253029; font-size: 16px; }
+.recurring-expense-status {
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 11px;
+  background: #eaf4e8;
+  color: #3e7046;
+}
+.recurring-expense-status.paused { background: #eef0ed; color: #6b746d; }
+.recurring-expense-actions { margin-top: 12px; }
+.recurring-expense-form-card {
+  border: 1px solid #e2e7e1;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fbfcfa;
+}
+.recurring-expense-form-heading { display: flex; justify-content: space-between; align-items: center; }
+.recurring-expense-form-card form { margin-top: 12px; }
+.recurring-expenses-empty {
+  border: 1px dashed #d8ded7;
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+  color: #667067;
+}
+@media (max-width: 900px) {
+  .recurring-expenses-content { grid-template-columns: 1fr; }
+}
 .forecasting-heading { align-items: flex-start; }
 .forecasting-heading .eyebrow { margin-bottom: 6px; }
 .forecast-intro { margin: 7px 0 0; color: #78827a; font-size: 12px; }

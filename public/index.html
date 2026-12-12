@@ -27,6 +27,7 @@
           <a class="nav-link" data-page="budgets" href="/budgets"><span class="nav-icon" aria-hidden="true">◎</span>Budgets</a>
           <a class="nav-link" data-page="savings-goals" href="/savings-goals"><span class="nav-icon" aria-hidden="true">◉</span>Savings goals</a>
           <a class="nav-link" data-page="calendar" href="/calendar"><span class="nav-icon" aria-hidden="true">▦</span>Expense calendar</a>
+          <a class="nav-link" data-page="recurring-expenses" href="/recurring-expenses"><span class="nav-icon" aria-hidden="true">↻</span>Recurring expenses</a>
         </nav>
         <div class="sidebar-note">
           <span class="note-spark" aria-hidden="true">✳</span>
@@ -329,6 +330,62 @@
                   <button class="cancel-button" id="budget-cancel" type="button" hidden>Cancel</button>
                 </div>
                 <p class="form-message" id="budget-message" role="status" aria-live="polite"></p>
+              </form>
+            </aside>
+          </div>
+        </section>
+
+        <section class="panel recurring-expenses-panel" id="recurring-expenses" aria-labelledby="recurring-expenses-title">
+          <div class="panel-heading recurring-expenses-heading">
+            <div>
+              <p class="eyebrow">Automate your ledger</p>
+              <h2 id="recurring-expenses-title">Recurring expenses</h2>
+              <p class="recurring-expenses-intro">Schedule repeated payments and generate them when they are due.</p>
+            </div>
+            <button class="primary-button" id="process-recurring" type="button">Generate due expenses <span aria-hidden="true">→</span></button>
+          </div>
+          <p class="recurring-expenses-message" id="recurring-expenses-message" role="status" aria-live="polite"></p>
+          <div class="recurring-expenses-content">
+            <div class="recurring-expense-list" id="recurring-expense-list"></div>
+            <div class="recurring-expenses-empty" id="recurring-expenses-empty" hidden>
+              <strong>No recurring expenses yet</strong>
+              <p>Add a schedule for rent, subscriptions, or another repeated payment.</p>
+            </div>
+            <aside class="recurring-expense-form-card">
+              <div class="recurring-expense-form-heading">
+                <h3 id="recurring-expense-form-title">Add a recurring expense</h3>
+                <span class="form-mark" aria-hidden="true">↻</span>
+              </div>
+              <form id="recurring-expense-form">
+                <label class="field-label" for="recurring-expense-description">Description <span>*</span></label>
+                <input id="recurring-expense-description" maxlength="200" placeholder="e.g. Netflix" required>
+                <label class="field-label" for="recurring-expense-category">Category <span>*</span></label>
+                <input id="recurring-expense-category" list="category-options" maxlength="50" placeholder="e.g. Entertainment" required>
+                <label class="field-label" for="recurring-expense-amount">Amount <span>*</span></label>
+                <div class="amount-input-wrap">
+                  <span id="recurring-expense-currency-symbol" aria-hidden="true">₹</span>
+                  <input id="recurring-expense-amount" type="number" min="0.01" step="0.01" placeholder="0.00" required>
+                </div>
+                <div class="field-row">
+                  <div class="field-group">
+                    <label class="field-label" for="recurring-expense-frequency">Frequency <span>*</span></label>
+                    <select id="recurring-expense-frequency" required>
+                      <option value="monthly">Monthly</option>
+                      <option value="weekly">Weekly</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="recurring-expense-start">Start date <span>*</span></label>
+                    <input id="recurring-expense-start" type="date" required>
+                  </div>
+                </div>
+                <label class="field-label" for="recurring-expense-end">End date <span class="optional">(optional)</span></label>
+                <input id="recurring-expense-end" type="date">
+                <div class="form-actions">
+                  <button class="primary-button" id="recurring-expense-submit" type="submit">Save schedule <span aria-hidden="true">→</span></button>
+                  <button class="cancel-button" id="recurring-expense-cancel" type="button" hidden>Cancel</button>
+                </div>
+                <p class="form-message" id="recurring-expense-form-message" role="status" aria-live="polite"></p>
               </form>
             </aside>
           </div>
