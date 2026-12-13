@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { createApp } = require("../server/app");
+const { createApp, createHandler } = require("../server/app");
 const { createSpendingComparison } = require("../server/spending-comparison");
 const { calculateSavingsPlan } = require("../server/savings-goal-plan");
 const { createExpenseCalendar } = require("../server/expense-calendar");
@@ -47,9 +47,388 @@ function rateResponse() {
   };
 }
 
+function createSupabaseTestFetch() {
+  const users = new Map([
+    ["alice@example.test", { id: "00000000-0000-4000-8000-000000000001", email: "alice@example.test" }],
+    ["bob@example.test", { id: "00000000-0000-4000-8000-000000000002", email: "bob@example.test" }],
+  ]);
+  const sessions = new Map();
+  const refreshTokens = new Map();
+  const signupRedirects = [];
+  const stats = { userRequests: 0, refreshRequests: 0 };
+  for (const [email, user] of users) {
+    const token = `access-${email.split("@")[0]}`;
+    sessions.set(token, user);
+    refreshTokens.set(`refresh-${email.split("@")[0]}`, user);
+  }
+  sessions.set("access-alice-concurrent", users.get("alice@example.test"));
+  const collections = new Map();
+  const jsonResponse = (value, status = 200) =>
+    new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+
+  const fetchMock = async (input, options = {}) => {
+    const url = new URL(input);
+    const body = options.body ? JSON.parse(options.body) : null;
+    if (url.pathname.endsWith("/auth/v1/signup")) {
+      signupRedirects.push(url.searchParams.get("redirect_to"));
+      const user = {
+        id: "00000000-0000-4000-8000-000000000003",
+        email: body.email,
+      };
+      return jsonResponse({ user });
+    }
+    if (url.pathname.endsWith("/auth/v1/verify")) {
+      if (body.token_hash !== "valid-signup-token" || body.type !== "email") {
+        return jsonResponse({ msg: "Email link is invalid or has expired." }, 400);
+      }
+      const user = users.get("alice@example.test");
+      return jsonResponse({
+        access_token: "access-alice",
+        refresh_token: "refresh-alice",
+        expires_in: 3600,
+        user,
+      });
+    }
+    if (url.pathname.endsWith("/auth/v1/token") && url.searchParams.get("grant_type") === "password") {
+      const user = users.get(body.email);
+      if (!user || body.password !== "valid-password") return jsonResponse({ msg: "Invalid login credentials." }, 400);
+      const token = `access-${body.email.split("@")[0]}`;
+      return jsonResponse({
+        access_token: token,
+        refresh_token: `refresh-${body.email.split("@")[0]}`,
+        expires_in: 3600,
+        user,
+      });
+    }
+    if (url.pathname.endsWith("/auth/v1/token") && url.searchParams.get("grant_type") === "refresh_token") {
+      stats.refreshRequests += 1;
+      const user = refreshTokens.get(body.refresh_token);
+      if (!user) return jsonResponse({ msg: "Invalid refresh token." }, 400);
+      const name = user.email.split("@")[0];
+      return jsonResponse({
+        access_token: `access-${name}`,
+        refresh_token: `refresh-${name}`,
+        expires_in: 3600,
+        user,
+      });
+    }
+    if (url.pathname.endsWith("/auth/v1/user")) {
+      stats.userRequests += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const token = options.headers.Authorization?.replace("Bearer ", "");
+      const user = sessions.get(token);
+      return user ? jsonResponse(user) : jsonResponse({ message: "Invalid token." }, 401);
+    }
+    if (url.pathname.endsWith("/auth/v1/logout")) return new Response(null, { status: 204 });
+    if (url.pathname.endsWith("/rest/v1/spendwise_user_collections")) {
+      const token = options.headers.Authorization?.replace("Bearer ", "");
+      const user = sessions.get(token);
+      const userId = url.searchParams.get("user_id")?.replace("eq.", "") || body?.user_id;
+      const collection = url.searchParams.get("collection")?.replace("eq.", "") || body?.collection;
+      if (!user || user.id !== userId) return jsonResponse({ message: "Row-level security policy violation." }, 403);
+      const key = `${userId}:${collection}`;
+      if (options.method === "GET") {
+        const row = collections.get(key);
+        return jsonResponse(row ? [row] : []);
+      }
+      if (options.method === "POST") {
+        if (collections.has(key)) return jsonResponse({ message: "Duplicate collection." }, 409);
+        const row = { ...body, revision: 1 };
+        collections.set(key, row);
+        return jsonResponse([row], 201);
+      }
+      if (options.method === "PATCH") {
+        const current = collections.get(key);
+        const expectedRevision = Number(url.searchParams.get("revision")?.replace("eq.", ""));
+        if (!current || current.revision !== expectedRevision) return jsonResponse([]);
+        const row = { ...current, ...body };
+        collections.set(key, row);
+        return jsonResponse([row]);
+      }
+    }
+    return jsonResponse({ message: `Unhandled mock Supabase URL: ${url.pathname}` }, 404);
+  };
+  fetchMock.signupRedirects = signupRedirects;
+  fetchMock.stats = stats;
+  return fetchMock;
+}
+
 async function json(response) {
   return response.json();
 }
+
+test("accepts Vercel's pre-parsed JSON request bodies", async () => {
+  const handler = createHandler({
+    supabaseUrl: "",
+    supabaseAnonKey: "",
+    dataFile: path.join(os.tmpdir(), "spendwise-vercel-handler-test-expenses.json"),
+  });
+  const request = {
+    method: "POST",
+    url: "/api/financial-assistant",
+    headers: {},
+    body: { question: "What can I ask?" },
+  };
+  const response = {
+    statusCode: 0,
+    headers: {},
+    writeHead(statusCode, headers) {
+      this.statusCode = statusCode;
+      this.headers = headers;
+    },
+    end(body) {
+      this.body = body;
+    },
+  };
+
+  await handler(request, response);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(JSON.parse(response.body).intent, "unsupported");
+});
+
+test("routes rewritten Vercel API paths to the shared handler", async () => {
+  const envKeys = [
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_PUBLISHABLE_KEY",
+    "APP_ORIGIN",
+    "VERCEL_URL",
+  ];
+  const previousEnv = new Map(envKeys.map((key) => [key, process.env[key]]));
+  process.env.SUPABASE_URL = "https://supabase.test";
+  process.env.SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
+  process.env.APP_ORIGIN = "http://localhost";
+  process.env.VERCEL_URL = "";
+  const modulePath = require.resolve("../api");
+  delete require.cache[modulePath];
+  let handler;
+  try {
+    handler = require("../api");
+  } finally {
+    for (const [key, value] of previousEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
+  const request = {
+    method: "POST",
+    url: "/api?__spendwise_path=financial-assistant&source=test",
+    headers: {},
+    body: { question: "What can I ask?" },
+  };
+  const response = {
+    statusCode: 0,
+    headers: {},
+    writeHead(statusCode, headers) {
+      this.statusCode = statusCode;
+      this.headers = headers;
+    },
+    end(body) {
+      this.body = body;
+    },
+  };
+
+  await handler(request, response);
+
+  assert.equal(request.url, "/api/financial-assistant?source=test");
+  assert.equal(response.statusCode, 200);
+
+  const authResponse = {
+    statusCode: 0,
+    headers: {},
+    writeHead(statusCode, headers) {
+      this.statusCode = statusCode;
+      this.headers = headers;
+    },
+    end(body) {
+      this.body = body;
+    },
+  };
+  await handler({
+    method: "GET",
+    url: "/api?__spendwise_path=auth/me",
+    headers: {},
+  }, authResponse);
+  assert.equal(authResponse.statusCode, 401);
+});
+
+test("requires Supabase sign-in and isolates each account's saved data", async () => {
+  const supabaseFetch = createSupabaseTestFetch();
+  await withServer(async (baseUrl) => {
+    const guestRead = await fetch(`${baseUrl}/api/expenses`);
+    assert.equal(guestRead.status, 200);
+    assert.deepEqual(await json(guestRead), []);
+
+    const guestWrite = await fetch(`${baseUrl}/api/expenses`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(validExpense),
+    });
+    assert.equal(guestWrite.status, 401);
+
+    const signup = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://spendwise.test",
+      },
+      body: JSON.stringify({ email: "new@example.test", password: "valid-password" }),
+    });
+    assert.equal(signup.status, 202);
+    assert.equal((await json(signup)).requiresEmailConfirmation, true);
+    assert.equal(
+      supabaseFetch.signupRedirects[0],
+      "https://spendwise.test/login.html?confirmed=1",
+    );
+
+    const emailVerified = await fetch(
+      `${baseUrl}/api/auth/verify?token_hash=valid-signup-token&type=email`,
+      { redirect: "manual" },
+    );
+    assert.equal(emailVerified.status, 303);
+    assert.equal(emailVerified.headers.get("location"), "/");
+    const verifiedCookie = emailVerified.headers.get("set-cookie")
+      .split(/,\s*(?=[^;,]+=)/)
+      .map((cookie) => cookie.split(";")[0])
+      .join("; ");
+    const verifiedAccount = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { cookie: verifiedCookie },
+    });
+    assert.equal(
+      (await json(verifiedAccount)).user.id,
+      "00000000-0000-4000-8000-000000000001",
+    );
+
+    const expiredVerification = await fetch(
+      `${baseUrl}/api/auth/verify?token_hash=expired-token&type=email`,
+      { redirect: "manual" },
+    );
+    assert.equal(expiredVerification.status, 303);
+    assert.equal(expiredVerification.headers.get("location"), "/login.html?confirmation=failed");
+
+    async function signIn(email) {
+      const response = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://spendwise.test",
+        },
+        body: JSON.stringify({ email, password: "valid-password" }),
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("set-cookie"), /HttpOnly/);
+      assert.match(response.headers.get("set-cookie"), /SameSite=Lax/);
+      const cookies = response.headers.get("set-cookie")
+        .split(/,\s*(?=[^;,]+=)/)
+        .map((cookie) => cookie.split(";")[0])
+        .join("; ");
+      return cookies;
+    }
+
+    const aliceCookie = await signIn("alice@example.test");
+    const parallelAccountChecks = await Promise.all(
+      Array.from({ length: 5 }, () => fetch(`${baseUrl}/api/auth/me`, {
+        headers: { cookie: "spendwise_access=access-alice-concurrent" },
+      })),
+    );
+    assert.ok(parallelAccountChecks.every((response) => response.status === 200));
+    assert.equal(supabaseFetch.stats.userRequests, 1);
+
+    const saved = await fetch(`${baseUrl}/api/expenses`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: aliceCookie,
+        origin: "https://spendwise.test",
+      },
+      body: JSON.stringify(validExpense),
+    });
+    assert.equal(saved.status, 201);
+
+    const aliceRead = await fetch(`${baseUrl}/api/expenses`, {
+      headers: { cookie: aliceCookie },
+    });
+    assert.equal((await json(aliceRead)).length, 1);
+
+    const bobCookie = await signIn("bob@example.test");
+    const bobRead = await fetch(`${baseUrl}/api/expenses`, {
+      headers: { cookie: bobCookie },
+    });
+    assert.deepEqual(await json(bobRead), []);
+
+    const confirmedSession = await fetch(`${baseUrl}/api/auth/session`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://spendwise.test",
+      },
+      body: JSON.stringify({
+        access_token: "access-alice",
+        refresh_token: "refresh-bob",
+      }),
+    });
+    assert.equal(confirmedSession.status, 401);
+
+    const validConfirmation = await fetch(`${baseUrl}/api/auth/session`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://spendwise.test",
+      },
+      body: JSON.stringify({
+        access_token: "access-alice",
+        refresh_token: "refresh-alice",
+      }),
+    });
+    assert.equal(validConfirmation.status, 200);
+    const confirmedCookie = validConfirmation.headers.get("set-cookie")
+      .split(/,\s*(?=[^;,]+=)/)
+      .map((cookie) => cookie.split(";")[0])
+      .join("; ");
+    const account = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { cookie: confirmedCookie },
+    });
+    assert.equal((await json(account)).user.id, "00000000-0000-4000-8000-000000000001");
+
+    const refreshRequestsBefore = supabaseFetch.stats.refreshRequests;
+    const refreshedAccounts = await Promise.all(
+      Array.from({ length: 3 }, () => fetch(`${baseUrl}/api/auth/me`, {
+        headers: { cookie: "spendwise_access=expired; spendwise_refresh=refresh-alice" },
+      })),
+    );
+    assert.ok(refreshedAccounts.every((response) => response.status === 200));
+    assert.ok(refreshedAccounts.every((response) => /spendwise_access/.test(response.headers.get("set-cookie"))));
+    assert.equal(supabaseFetch.stats.refreshRequests, refreshRequestsBefore + 1);
+
+    const logout = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: {
+        cookie: confirmedCookie,
+        origin: "https://spendwise.test",
+      },
+    });
+    assert.equal(logout.status, 204);
+    assert.match(logout.headers.get("set-cookie"), /Max-Age=0/);
+
+    const wrongOrigin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://attacker.test",
+      },
+      body: JSON.stringify({ email: "alice@example.test", password: "valid-password" }),
+    });
+    assert.equal(wrongOrigin.status, 403);
+  }, {
+    appOrigin: "https://spendwise.test",
+    supabaseUrl: "https://supabase.test",
+    supabaseAnonKey: "test-anon-key",
+    supabaseFetch,
+    fetchRates: async () => rateResponse(),
+  });
+});
 
 test("creates, processes, pauses, and deletes recurring expenses", async () => {
   await withServer(async (baseUrl) => {

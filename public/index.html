@@ -35,7 +35,7 @@
           <strong>Small Steps Add Up.</strong>
           <p>Every Expense You Track is a Little More Clarity About Qhere Your Money Goes.</p>
         </div>
-        <div class="sidebar-footer"><span class="status-dot"></span> Your Data Stays on Your Device</div>
+        <div class="sidebar-footer"><span class="status-dot"></span> <span id="account-storage-status">Guest mode · Sign in to save</span></div>
       </aside>
 
       <main class="main-content">
@@ -53,7 +53,10 @@
             </label>
             <span class="rate-status" id="rate-status" role="status" aria-live="polite">Loading Exchange Rates…</span>
             <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">◐ Dark</button>
-            <div class="avatar" aria-hidden="true">S</div>
+            <a class="auth-account-link" id="auth-login-link" href="/login.html">Sign in</a>
+            <span class="auth-account-email" id="auth-account-email" hidden></span>
+            <button class="auth-account-link" id="auth-signout" type="button" hidden>Sign out</button>
+            <span class="auth-status-message" id="auth-status-message" role="status" aria-live="polite"></span>
           </div>
         </header>
 
@@ -742,5 +745,17 @@
         <footer class="page-footer"><span>SpendWise</span> — Make every decision a little more intentional.</footer>
       </main>
     </div>
+    <dialog class="auth-required-dialog" id="auth-required-dialog" aria-labelledby="auth-required-title">
+      <form method="dialog">
+        <button class="auth-dialog-close" type="submit" aria-label="Close">×</button>
+      </form>
+      <span class="auth-dialog-mark" aria-hidden="true">↗</span>
+      <h2 id="auth-required-title">Sign in to save your data</h2>
+      <p>Create an account or sign in to securely save your data and access it from your other devices.</p>
+      <div class="auth-dialog-actions">
+        <a class="primary-button" href="/login.html?mode=signup">Create account <span aria-hidden="true">→</span></a>
+        <a class="auth-dialog-login" href="/login.html">Sign in</a>
+      </div>
+    </dialog>
   </body>
 </html>

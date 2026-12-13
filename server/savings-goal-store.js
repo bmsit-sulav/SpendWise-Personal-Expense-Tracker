@@ -2,10 +2,11 @@ const { randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-function createSavingsGoalStore(filePath) {
+function createSavingsGoalStore(filePath, storage = null) {
   let queue = Promise.resolve();
 
   async function readGoals() {
+    if (storage) return storage.read();
     try {
       const contents = await fs.readFile(filePath, "utf8");
       const goals = JSON.parse(contents);
@@ -20,6 +21,7 @@ function createSavingsGoalStore(filePath) {
   }
 
   async function writeGoals(goals) {
+    if (storage) return storage.write(goals);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     const temporaryPath = `${filePath}.${process.pid}.tmp`;
     await fs.writeFile(temporaryPath, `${JSON.stringify(goals, null, 2)}\n`, "utf8");

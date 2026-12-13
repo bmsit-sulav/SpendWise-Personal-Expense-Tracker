@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f2f2f2">
+    <meta name="description" content="Sign in or create a SpendWise account.">
+    <title>Sign in — SpendWise</title>
+    <script src="/auth-page.js" defer></script>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="auth-page">
+    <main class="auth-layout">
+      <header class="auth-header">
+        <a class="brand" href="/" aria-label="SpendWise home">
+          <span class="brand-mark" aria-hidden="true">s</span>
+          <span>Spend<span class="brand-light">Wise</span></span>
+        </a>
+        <a class="auth-back-link" href="/">Back to app</a>
+      </header>
+
+      <section class="auth-pitch" aria-labelledby="auth-pitch-heading">
+        <p class="auth-eyebrow">YOUR MONEY, IN PERSPECTIVE</p>
+        <h1 id="auth-pitch-heading">A clearer view of your everyday spending.</h1>
+        <p>Account access will let you bring your SpendWise data with you across devices.</p>
+        <div class="auth-pitch-note">
+          <span class="auth-pitch-icon" aria-hidden="true">↗</span>
+          <span>Your account keeps your data available across devices.</span>
+        </div>
+      </section>
+
+      <section class="auth-card" aria-label="SpendWise account">
+        <p class="auth-card-eyebrow">SPENDWISE ACCOUNT</p>
+        <div class="auth-mode-tabs" role="tablist" aria-label="Account options">
+          <button class="auth-mode-tab active" id="login-tab" type="button" role="tab" aria-selected="true" aria-controls="login-form" data-auth-mode="login">Sign in</button>
+          <button class="auth-mode-tab" id="signup-tab" type="button" role="tab" aria-selected="false" aria-controls="signup-form" data-auth-mode="signup">Create account</button>
+        </div>
+
+        <p class="auth-security-note">Your password is sent securely to the account provider and is never stored by SpendWise.</p>
+
+        <form class="auth-form" id="login-form" method="get" role="tabpanel" aria-labelledby="login-tab">
+          <h2>Welcome back</h2>
+          <p>Access your expenses and plans from any device.</p>
+          <label for="login-email">Email address</label>
+          <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email" required>
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+          <button class="primary-button auth-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+          <p class="auth-form-message" id="login-message" role="status" aria-live="polite"></p>
+        </form>
+
+        <form class="auth-form" id="signup-form" method="get" role="tabpanel" aria-labelledby="signup-tab" hidden>
+          <h2>Create your account</h2>
+          <p>Create a private account for your SpendWise data.</p>
+          <label for="signup-email">Email address</label>
+          <input id="signup-email" type="email" placeholder="you@example.com" autocomplete="email" required>
+          <label for="signup-password">Password</label>
+          <input id="signup-password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" required>
+          <label for="signup-password-confirm">Confirm password</label>
+          <input id="signup-password-confirm" type="password" placeholder="Enter your password again" autocomplete="new-password" minlength="8" required>
+          <button class="primary-button auth-submit" type="submit">Create account <span aria-hidden="true">→</span></button>
+          <p class="auth-form-message" id="signup-message" role="status" aria-live="polite"></p>
+        </form>
+
+        <p class="auth-card-footer">New accounts may need to confirm their email address before signing in.</p>
+      </section>
+
+      <footer class="auth-footer">SpendWise · Track spending. Spot patterns. Plan ahead.</footer>
+    </main>
+  </body>
+</html>

@@ -69,6 +69,7 @@ Testing/
 
 # Node.js
 node_modules/
+.vercel/
 npm-debug.log*
 __pycache__/
 *.py[cod]

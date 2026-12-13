@@ -20,10 +20,11 @@ function addPeriod(dateValue, frequency) {
   ].join("-");
 }
 
-function createRecurringExpenseStore(filePath) {
+function createRecurringExpenseStore(filePath, storage = null) {
   let queue = Promise.resolve();
 
   async function readSchedules() {
+    if (storage) return storage.read();
     try {
       const schedules = JSON.parse(await fs.readFile(filePath, "utf8"));
       if (!Array.isArray(schedules)) throw new Error("Recurring expense data must be a JSON array.");
@@ -35,6 +36,7 @@ function createRecurringExpenseStore(filePath) {
   }
 
   async function writeSchedules(schedules) {
+    if (storage) return storage.write(schedules);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     const temporaryPath = `${filePath}.${process.pid}.tmp`;
     await fs.writeFile(temporaryPath, `${JSON.stringify(schedules, null, 2)}\n`, "utf8");

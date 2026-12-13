@@ -2,10 +2,11 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
-function createDebtStore(filePath) {
+function createDebtStore(filePath, storage = null) {
   let queue = Promise.resolve();
 
   async function readDebts() {
+    if (storage) return storage.read();
     try {
       const debts = JSON.parse(await fs.readFile(filePath, "utf8"));
       if (!Array.isArray(debts)) throw new Error("Debt data must be a JSON array.");
@@ -17,6 +18,7 @@ function createDebtStore(filePath) {
   }
 
   async function writeDebts(debts) {
+    if (storage) return storage.write(debts);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     const temporaryPath = `${filePath}.${process.pid}.tmp`;
     await fs.writeFile(temporaryPath, `${JSON.stringify(debts, null, 2)}\n`, "utf8");
