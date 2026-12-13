@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f3f5f2">
     <meta name="description" content="A simple personal expense tracker for understanding your everyday spending.">
-    <title>SpendWise — Personal expense tracker</title>
+    <title>SpendWise — Personal Expense Tracker</title>
     <script src="/page-route.js"></script>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
@@ -15,27 +15,27 @@
       <aside class="sidebar">
         <a class="brand" href="/" aria-label="SpendWise home">
           <span class="brand-mark" aria-hidden="true">s</span>
-          <span>spend<span class="brand-light">wise</span></span>
+          <span>Spend<span class="brand-light">Wise</span></span>
         </a>
         <div class="sidebar-label">Workspace</div>
         <nav aria-label="Main navigation">
           <a class="nav-link" data-page="home" href="/"><span class="nav-icon" aria-hidden="true">◫</span>Overview</a>
           <a class="nav-link" data-page="transactions" href="/#transactions"><span class="nav-icon" aria-hidden="true">↗</span>Transactions</a>
-          <a class="nav-link" data-page="comparison" href="/comparison"><span class="nav-icon" aria-hidden="true">↕</span>Spending comparison</a>
-          <a class="nav-link" data-page="forecasting" href="/forecasting"><span class="nav-icon" aria-hidden="true">◷</span>Expense forecasting</a>
+          <a class="nav-link" data-page="comparison" href="/comparison"><span class="nav-icon" aria-hidden="true">↕</span>Spending Comparison</a>
+          <a class="nav-link" data-page="forecasting" href="/forecasting"><span class="nav-icon" aria-hidden="true">◷</span>Expense Forecasting</a>
           <a class="nav-link" data-page="assistant" href="/assistant"><span class="nav-icon" aria-hidden="true">✦</span>AI Financial Assistance</a>
           <a class="nav-link" data-page="budgets" href="/budgets"><span class="nav-icon" aria-hidden="true">◎</span>Budgets</a>
-          <a class="nav-link" data-page="savings-goals" href="/savings-goals"><span class="nav-icon" aria-hidden="true">◉</span>Savings goals</a>
-          <a class="nav-link" data-page="calendar" href="/calendar"><span class="nav-icon" aria-hidden="true">▦</span>Expense calendar</a>
-          <a class="nav-link" data-page="recurring-expenses" href="/recurring-expenses"><span class="nav-icon" aria-hidden="true">↻</span>Recurring expenses</a>
-          <a class="nav-link" data-page="debts" href="/debts"><span class="nav-icon" aria-hidden="true">↔</span>People &amp; debts</a>
+          <a class="nav-link" data-page="savings-goals" href="/savings-goals"><span class="nav-icon" aria-hidden="true">◉</span>Savings Goals</a>
+          <a class="nav-link" data-page="calendar" href="/calendar"><span class="nav-icon" aria-hidden="true">▦</span>Expense Calendar</a>
+          <a class="nav-link" data-page="recurring-expenses" href="/recurring-expenses"><span class="nav-icon" aria-hidden="true">↻</span>Recurring Expenses</a>
+          <a class="nav-link" data-page="debts" href="/debts"><span class="nav-icon" aria-hidden="true">↔</span>People &amp; Debts</a>
         </nav>
         <div class="sidebar-note">
           <span class="note-spark" aria-hidden="true">✳</span>
-          <strong>Small steps add up.</strong>
-          <p>Every expense you track is a little more clarity about where your money goes.</p>
+          <strong>Small Steps Add Up.</strong>
+          <p>Every Expense You Track is a Little More Clarity About Qhere Your Money Goes.</p>
         </div>
-        <div class="sidebar-footer"><span class="status-dot"></span> Your data stays on this device</div>
+        <div class="sidebar-footer"><span class="status-dot"></span> Your Data Stays on Your Device</div>
       </aside>
 
       <main class="main-content">
@@ -51,7 +51,7 @@
                 <option value="NPR">NPR रू</option>
               </select>
             </label>
-            <span class="rate-status" id="rate-status" role="status" aria-live="polite">Loading exchange rates…</span>
+            <span class="rate-status" id="rate-status" role="status" aria-live="polite">Loading Exchange Rates…</span>
             <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme">◐ Dark</button>
             <div class="avatar" aria-hidden="true">S</div>
           </div>
@@ -60,27 +60,27 @@
         <section class="page-heading" id="overview">
           <div>
             <p class="eyebrow" id="today-label"></p>
-            <h1>Your money, <span>in perspective.</span></h1>
-            <p class="subtitle">A clearer view of your everyday spending starts here.</p>
+            <h1>Your Money, <span>in Perspective.</span></h1>
+            <p class="subtitle">A Clearer View of Your Everyday Spending Starts Here.</p>
           </div>
-          <a class="heading-link" href="#add-expense"><span aria-hidden="true">＋</span> Add an expense</a>
+          <a class="heading-link" href="#add-expense"><span aria-hidden="true">＋</span> Add an Expense</a>
         </section>
 
         <section class="stats-grid" aria-label="Spending summary">
           <article class="stat-card stat-primary">
-            <div class="stat-top"><span>Total tracked</span><span class="stat-icon" aria-hidden="true">◉</span></div>
+            <div class="stat-top"><span>Total Tracked</span><span class="stat-icon" aria-hidden="true">◉</span></div>
             <p class="stat-value" id="total-spent">—</p>
-            <p class="stat-caption">Across all recorded expenses</p>
+            <p class="stat-caption">Across all Recorded Expenses</p>
           </article>
           <article class="stat-card">
-            <div class="stat-top"><span>This month</span><span class="stat-icon pale" aria-hidden="true">◷</span></div>
+            <div class="stat-top"><span>This Month</span><span class="stat-icon pale" aria-hidden="true">◷</span></div>
             <p class="stat-value" id="month-spent">—</p>
-            <p class="stat-caption" id="month-caption">Current month spending</p>
+            <p class="stat-caption" id="month-caption">Current Month Spending</p>
           </article>
           <article class="stat-card">
             <div class="stat-top"><span>Entries</span><span class="stat-icon pale" aria-hidden="true">▤</span></div>
             <p class="stat-value" id="expense-count">—</p>
-            <p class="stat-caption">Expenses in your ledger</p>
+            <p class="stat-caption">Expenses in Your Ledger</p>
           </article>
         </section>
 
@@ -88,16 +88,16 @@
           <div class="panel-heading expense-value-heading">
             <div>
               <p class="eyebrow">YOUR SPENDING CHOICES</p>
-              <h2 id="expense-value-title">Valuable and poor expenses</h2>
-              <p>Compare valuable and poor spending across all time and this month.</p>
+              <h2 id="expense-value-title">Valuable and Poor Expenses</h2>
+              <p>Compare Valuable and Poor Spending across all Time and this Month.</p>
             </div>
-            <span class="expense-value-period">All time + this month</span>
+            <span class="expense-value-period">All Time + This Month</span>
           </div>
           <div class="expense-value-content">
             <section class="expense-value-chart-group" aria-labelledby="history-expense-chart-title">
               <div class="expense-value-chart-title">
-                <h3 id="history-expense-chart-title">All history</h3>
-                <p>Every recorded month</p>
+                <h3 id="history-expense-chart-title">All History</h3>
+                <p>Every Recorded Month</p>
               </div>
               <div class="expense-value-chart-layout">
                 <div class="expense-value-chart-wrap">
@@ -105,29 +105,29 @@
                     <span class="expense-value-pie-label valuable" id="valuable-expense-pie-label" hidden>0%</span>
                     <span class="expense-value-pie-label poor" id="poor-expense-pie-label" hidden>0%</span>
                     <div class="expense-value-pie-center">
-                      <small>Classified total</small>
+                      <small>Classified Total</small>
                       <strong id="expense-value-total">—</strong>
                     </div>
                   </div>
                 </div>
                 <div class="expense-value-legend">
                   <article class="expense-value-item valuable">
-                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="valuable-expense-count">Valuable · 0 transactions</strong></div>
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="valuable-expense-count">Valuable · 0 Transactions</strong></div>
                     <strong class="expense-value-amount" id="valuable-expense-amount">—</strong>
-                    <small id="valuable-expense-share">0% of classified spend</small>
+                    <small id="valuable-expense-share">0% of Classified Spend</small>
                   </article>
                   <article class="expense-value-item poor">
-                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="poor-expense-count">Poor · 0 transactions</strong></div>
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="poor-expense-count">Poor · 0 Transactions</strong></div>
                     <strong class="expense-value-amount" id="poor-expense-amount">—</strong>
-                    <small id="poor-expense-share">0% of classified spend</small>
+                    <small id="poor-expense-share">0% of Classified Spend</small>
                   </article>
                 </div>
               </div>
             </section>
             <section class="expense-value-chart-group" aria-labelledby="monthly-expense-chart-title">
               <div class="expense-value-chart-title">
-                <h3 id="monthly-expense-chart-title">This month</h3>
-                <p id="expense-value-month-label">Current month</p>
+                <h3 id="monthly-expense-chart-title">This Month</h3>
+                <p id="expense-value-month-label">Current Month</p>
               </div>
               <div class="expense-value-chart-layout">
                 <div class="expense-value-chart-wrap">
@@ -135,21 +135,21 @@
                     <span class="expense-value-pie-label valuable" id="monthly-valuable-expense-pie-label" hidden>0%</span>
                     <span class="expense-value-pie-label poor" id="monthly-poor-expense-pie-label" hidden>0%</span>
                     <div class="expense-value-pie-center">
-                      <small>Classified total</small>
+                      <small>Classified Total</small>
                       <strong id="monthly-expense-value-total">—</strong>
                     </div>
                   </div>
                 </div>
                 <div class="expense-value-legend">
                   <article class="expense-value-item valuable">
-                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="monthly-valuable-expense-count">Valuable · 0 transactions</strong></div>
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="monthly-valuable-expense-count">Valuable · 0 Transactions</strong></div>
                     <strong class="expense-value-amount" id="monthly-valuable-expense-amount">—</strong>
-                    <small id="monthly-valuable-expense-share">0% of classified spend</small>
+                    <small id="monthly-valuable-expense-share">0% of Classified Spend</small>
                   </article>
                   <article class="expense-value-item poor">
-                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="monthly-poor-expense-count">Poor · 0 transactions</strong></div>
+                    <div class="expense-value-item-heading"><span class="expense-value-dot" aria-hidden="true"></span><strong id="monthly-poor-expense-count">Poor · 0 Transactions</strong></div>
                     <strong class="expense-value-amount" id="monthly-poor-expense-amount">—</strong>
-                    <small id="monthly-poor-expense-share">0% of classified spend</small>
+                    <small id="monthly-poor-expense-share">0% of Classified Spend</small>
                   </article>
                 </div>
               </div>
