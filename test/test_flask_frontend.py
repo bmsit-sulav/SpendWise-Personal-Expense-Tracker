@@ -7,10 +7,10 @@ import flask_frontend
 
 
 class FakeUpstreamResponse:
-    def __init__(self, body, status=200, content_type="application/json"):
+    def __init__(self, body, status=200, content_type="application/json", headers=None):
         self.body = body
         self.status = status
-        self.headers = {"Content-Type": content_type}
+        self.headers = {"Content-Type": content_type, **(headers or {})}
 
     def __enter__(self):
         return self
@@ -63,13 +63,19 @@ class FlaskFrontendTests(unittest.TestCase):
 
     @patch("flask_frontend.urlopen")
     def test_forwards_json_body_and_upstream_status(self, open_url):
-        open_url.return_value = FakeUpstreamResponse(b'{"id":"goal-1"}', status=201)
+        open_url.return_value = FakeUpstreamResponse(
+            b'{"id":"goal-1"}',
+            status=201,
+            headers={"Set-Cookie": "spendwise_access=token; HttpOnly; SameSite=Lax"},
+        )
         payload = b'{"name":"Laptop"}'
+        self.client.set_cookie("spendwise_refresh", "refresh")
 
         response = self.client.post(
             "/api/savings-goals",
             data=payload,
             content_type="application/json",
+            headers={"Origin": "https://spendwise.test"},
         )
 
         self.assertEqual(response.status_code, 201)
@@ -77,6 +83,9 @@ class FlaskFrontendTests(unittest.TestCase):
         upstream_request = open_url.call_args.args[0]
         self.assertEqual(upstream_request.data, payload)
         self.assertEqual(upstream_request.method, "POST")
+        self.assertEqual(upstream_request.get_header("Cookie"), "spendwise_refresh=refresh")
+        self.assertEqual(upstream_request.get_header("Origin"), "https://spendwise.test")
+        self.assertIn("spendwise_access=token; HttpOnly; SameSite=Lax", response.headers.getlist("Set-Cookie"))
 
     @patch("flask_frontend.urlopen")
     def test_preserves_upstream_json_errors(self, open_url):

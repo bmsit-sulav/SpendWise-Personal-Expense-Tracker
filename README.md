@@ -2,15 +2,14 @@
 
 **Track spending. Spot patterns. Plan ahead.**
 
-SpendWise is a local-first expense tracker for recording everyday purchases, reviewing spending trends, setting category budgets, and tracking savings goals. A Node.js server provides the JSON API and stores data in local JSON files. The browser interface can be served directly by Node.js or by the optional Flask frontend, which forwards API requests to Node.js.
-
-> **Storage note:** SpendWise currently uses local JSON files, not a database. There are no user accounts or cloud sync.
+SpendWise is an expense tracker for recording purchases, reviewing spending trends, setting category budgets, and tracking savings goals. Accounts use Supabase Authentication and Postgres so each user can access their data across devices. The browser interface can be served directly by Node.js or by the optional Flask frontend, which forwards API requests to Node.js.
 
 ## Contents
 
 - [Features](#features)
 - [Requirements](#requirements)
 - [Run the application](#run-the-application)
+- [Deploy to Vercel](#deploy-to-vercel)
 - [Run the tests](#run-the-tests)
 - [How it works](#how-it-works)
 - [Currency and amounts](#currency-and-amounts)
@@ -50,7 +49,8 @@ SpendWise is a local-first expense tracker for recording everyday purchases, rev
 
 - Create savings goals with a target and deadline, update the saved amount, and track progress and the monthly saving pace.
 - Use INR, USD, EUR, GBP, or NPR for display and expense entry. Values are stored in INR.
-- Keep expenses, budgets, savings goals, and cached exchange rates in local files.
+- Sign in with email and password to sync expenses, budgets, savings goals, debts, and recurring schedules across devices; guests can browse but must sign in to save.
+- Keep exchange-rate cache files on the server.
 - Open the overview, spending comparison, expense forecasting, financial assistant, budgets, savings goals, and expense calendar as separate pages.
 - Schedule weekly or monthly recurring expenses, pause or resume schedules, edit dates and amounts, and generate due entries in the ledger.
 
@@ -58,13 +58,40 @@ SpendWise is a local-first expense tracker for recording everyday purchases, rev
 
 - Node.js 18 or newer
 - npm, included with Node.js
+- A Supabase project with Auth and Postgres enabled
 - Python 3 and pip for the optional Flask frontend
 - Internet access to retrieve fresh currency exchange rates (optional if a rate cache already exists)
 - A Gemini API key to use optional hosted AI assistance (optional)
 
-SpendWise has no npm runtime dependencies; it uses Node.js built-in modules.
+SpendWise uses Node.js built-in modules plus `dotenv` to load local environment variables from `.env`.
 
 ## Run the application
+
+### Configure Supabase
+
+1. Create a Supabase project.
+2. In the Supabase SQL Editor, run [`supabase/migrations/20261213000000_spendwise_user_collections.sql`](./supabase/migrations/20261213000000_spendwise_user_collections.sql) to create the per-user collection table and row-level security policies.
+3. In **Authentication → URL Configuration**, set the Site URL to the browser-visible app origin. Add the login page for that origin to the redirect URL allowlist (for example, `http://127.0.0.1:5000/login.html` when using Flask locally).
+4. Enable email confirmation. In **Authentication → Email Templates → Confirm signup**, set the confirmation link to `<a href="{{ .SiteURL }}/api/auth/verify?token_hash={{ .TokenHash }}&amp;type=email">Confirm your email</a>`. The server verifies the one-time token, sets the session cookies, and signs the user in automatically. Set the Supabase Site URL to the app origin.
+5. Copy `.env.example` to `.env`, then set the required variables from your Supabase project's API settings:
+
+```bash
+cp .env.example .env
+```
+
+Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`. Use the browser-visible origin for `APP_ORIGIN`: port `5000` with Flask or `3000` with the Node-served frontend. Production must use an HTTPS origin. Legacy `SUPABASE_ANON_KEY` is also accepted. Requests use the publishable key plus the signed-in user's access token so database RLS remains active. **Do not add `SUPABASE_SECRET_KEY` or a service-role key**; this app does not need them. It also verifies access tokens through Supabase Auth, so no `SUPABASE_JWKS_URL` is needed.
+
+### Deploy to Vercel
+
+The Vercel adapter exposes the API as a serverless function in `api/index.js`. Static files are served from `public/`, and `vercel.json` routes the app's friendly page URLs and API paths. The original Node server remains available for local development and non-serverless hosts.
+
+1. Import the repository into Vercel and use the **Other** framework preset. No build command is required.
+2. Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as Vercel environment variables for the environments you will deploy.
+3. Set `APP_ORIGIN` for the **Production** environment to the exact public origin, for example `https://spendwise.example.com` (no trailing slash). Leave it unset for Preview deployments so the handler can use Vercel's `VERCEL_URL` origin fallback.
+4. In Supabase Authentication URL Configuration, set the Site URL to the production origin and allow the app's login URL as a redirect URL. The Confirm signup template uses `.SiteURL`, so preview signups will complete on the configured Site URL unless you configure a separate Supabase project or confirmation template for previews. Apply the database migration described above.
+5. Deploy and test signup, email confirmation, sign-in, saving, and sign-out using the deployed origin.
+
+Vercel's filesystem is not persistent, so only the exchange-rate cache uses `/tmp` there; user records are stored in Supabase. Set `GEMINI_API_KEY` in Vercel if you want to enable the optional Gemini assistant. Do not configure a Supabase service-role key.
 
 ### Flask frontend with Node.js backend
 
@@ -100,6 +127,8 @@ To run without Flask, start the Node.js server and open [http://127.0.0.1:3000](
 npm start
 ```
 
+If running this mode, set `APP_ORIGIN="http://127.0.0.1:3000"` instead. Open `/login.html` to sign in or create an account.
+
 Feature pages are available at `/comparison`, `/forecasting`, `/assistant`, `/budgets`, `/savings-goals`, `/calendar`, and `/recurring-expenses` in either serving mode. The overview remains at `/`.
 
 To use a different port:
@@ -123,7 +152,7 @@ To make the server reachable from other devices, set `HOST` as well:
 HOST=0.0.0.0 PORT=3000 npm start
 ```
 
-Only expose the app on a trusted network. It has no authentication; anyone who can reach the server can access its expense API.
+For production, deploy behind HTTPS, set `APP_ORIGIN` to the public HTTPS origin, and keep the Supabase project URL and key in the server's environment. Auth cookies are HttpOnly and Secure in production. Review Supabase's email, password, backup, and database security settings before inviting users.
 
 ## Run the tests
 
@@ -132,23 +161,24 @@ npm test
 python3 -m unittest discover -s test -p 'test_*.py'
 ```
 
-The Node.js tests use temporary data files and cover the API, expense operations, validation, currency conversion, exchange-rate caching, budgets, spending comparisons, savings goals, and expense-calendar calculations. The Python tests check that Flask renders the existing pages and proxies API requests and responses correctly.
+The Node.js tests use temporary data files and mocked Supabase responses to cover authentication, account data isolation, serverless-parsed request bodies, API behavior, validation, currency conversion, exchange-rate caching, budgets, spending comparisons, savings goals, and expense-calendar calculations. The Python tests check that Flask renders the existing pages and proxies API requests and responses correctly.
 
 ## How it works
 
 ```text
 Browser
   ├── Node.js-only mode: Node.js serves the UI and API
-  └── Flask mode: Flask serves the UI and forwards /api/* requests
+  ├── Flask mode: Flask serves the UI and forwards /api/* requests
+  └── Vercel mode: Vercel serves the UI and invokes a serverless API function
                                   │
                                   ▼
-                         Node.js API (server/)
+                    Node.js API (server/ or api/)
                                   │
                                   ▼
-                    Local JSON files (data/)
+                      Supabase Auth + Postgres
 ```
 
-In Flask mode, the browser sends same-origin API requests to Flask, which forwards them to Node.js. The Node.js backend handles API behavior, validation, currency conversion, and persistence in both modes. Exchange rates come from [ExchangeRate-API](https://www.exchangerate-api.com/) and are cached locally.
+In Flask mode, the browser sends same-origin requests to Flask, which forwards cookies and API requests to Node.js. In Vercel mode, the serverless function calls the same API handler. The backend handles authentication, validation, currency conversion, and persistence in each mode. Postgres row-level security scopes each collection to its owner. Exchange rates come from [ExchangeRate-API](https://www.exchangerate-api.com/) and are cached locally (ephemerally under `/tmp` on Vercel).
 
 ## Currency and amounts
 
@@ -161,9 +191,16 @@ Rates are indicative, not a quote for a financial transaction. Existing expenses
 ## API reference
 
 All endpoints are served from the same origin as the browser UI.
+Account-data mutations require sign-in; guest reads return empty collections. Authentication and mutation requests are protected by an exact same-origin check.
 
 | Method | Path | Description |
 | --- | --- | --- |
+| `POST` | `/api/auth/signup` | Create an email/password account |
+| `POST` | `/api/auth/login` | Sign in and set HttpOnly session cookies |
+| `POST` | `/api/auth/session` | Exchange the Supabase email-confirmation session for cookies |
+| `GET` | `/api/auth/verify?token_hash=...&type=email` | Verify signup email and sign in automatically |
+| `POST` | `/api/auth/logout` | Revoke the session and clear cookies |
+| `GET` | `/api/auth/me` | Get the current signed-in account |
 | `GET` | `/api/expenses` | List expenses; amounts are returned in INR |
 | `GET` | `/api/spending-comparison?month=YYYY-MM` | Compare a month with the previous month |
 | `GET` | `/api/expense-forecast` | Estimate current month-end and category spending from recent history and monthly budgets |
@@ -259,13 +296,16 @@ public/
   page-route.js           Sets the page view based on the URL path
   styles.css              Layout and responsive styling
   app.js                  Browser behavior and API requests
+api/
+  index.js                Vercel serverless API entry point
+vercel.json               Vercel API and page routing
 flask_frontend.py         Flask template server and Node API proxy
 requirements.txt          Python dependencies for the Flask frontend
 server/
   server.js               Server entry point and configuration
   app.js                  HTTP API routes and static file serving
   validation.js           Expense input validation
-  store.js                JSON-backed expense operations
+  store.js                Expense operations with local or injected storage
   budget-store.js         Monthly category budget persistence
   spending-comparison.js Month-over-month totals, category changes, and outlier detection
   expense-forecast.js    Current-month total and category spending projections
@@ -275,29 +315,28 @@ server/
   savings-goal-plan.js    Monthly savings plan calculations
   debt-store.js           Personal debt and payment history persistence
   recurring-expense-store.js Weekly and monthly recurring expense schedules
+  supabase.js             Supabase Auth and per-user Postgres storage
   expense-calendar.js     Daily totals, high-spend flags, and recurring patterns
   exchange-rates.js       Rate fetching, validation, caching, and fallback
 test/
   app.test.js             API, validation, persistence, and rate tests
   test_flask_frontend.py  Flask rendering and API proxy tests
 data/
-  expenses.json           Local expense ledger (created at runtime)
-  budgets.json            Monthly category budgets (created at runtime)
-  savings-goals.json      Savings goals (created at runtime)
-  debts.json              Personal debt records and payments (created at runtime)
   exchange-rates.json     Local rate cache (created at runtime)
-  recurring-expenses.json Weekly and monthly recurring expense schedules (created at runtime)
+supabase/
+  migrations/             Postgres schema and row-level security policies
 package.json              Start and test scripts
 ```
 
-Files in `data/` are local runtime data and are excluded from Git. Local demo or personal records in these files are not included in commits or fresh clones. No database server is required.
+The migration creates cloud storage for new account data. Existing records in local JSON files are **not automatically imported** into Supabase. `data/` is used for the exchange-rate cache and temporary local test storage.
 
 ## Data, privacy, and limitations
 
-- Expense records, budgets, savings goals, and cached exchange rates are stored as **unencrypted local files**. They are not backed up or synced automatically.
-- There is no authentication or separation between users on the same machine.
-- The default loopback binding limits access to the local computer. If you bind to another network interface, anyone who can reach the server can use its API.
-- There is no database, expense import/export, automatic background recurring-expense processing, or report generation yet. Recurring schedules must be processed manually from the app or API. Existing-history recurring patterns are detected separately and do not create schedules.
+- Account data is stored in Supabase Postgres and protected by row-level security. The Node server uses the anon/publishable key, never a service-role key.
+- Guests can browse with empty data, but all account-data changes require authentication. The API also checks the browser origin on authentication and data mutations.
+- Existing local JSON expense, budget, savings-goal, debt, and recurring-expense data is not imported automatically; there is not yet an import/export flow.
+- Supabase project backups, account recovery, email delivery, and production HTTPS must be configured and monitored for deployment. Exchange-rate cache files remain local to the server.
+- There is no automatic background recurring-expense processing or report generation yet. Recurring schedules must be processed manually from the app or API. Existing-history recurring patterns are detected separately and do not create schedules.
 
 Protect the computer and the `data/` directory as you would any file containing personal financial information.
 

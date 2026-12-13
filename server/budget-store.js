@@ -1,10 +1,11 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-function createBudgetStore(filePath) {
+function createBudgetStore(filePath, storage = null) {
   let queue = Promise.resolve();
 
   async function readBudgets() {
+    if (storage) return storage.read();
     try {
       const contents = await fs.readFile(filePath, "utf8");
       const budgets = JSON.parse(contents);
@@ -19,6 +20,7 @@ function createBudgetStore(filePath) {
   }
 
   async function writeBudgets(budgets) {
+    if (storage) return storage.write(budgets);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     const temporaryPath = `${filePath}.${process.pid}.tmp`;
     await fs.writeFile(temporaryPath, `${JSON.stringify(budgets, null, 2)}\n`, "utf8");

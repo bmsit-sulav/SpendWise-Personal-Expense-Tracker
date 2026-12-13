@@ -2,10 +2,11 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
-function createStore(filePath) {
+function createStore(filePath, storage = null) {
   let queue = Promise.resolve();
 
   async function readExpenses() {
+    if (storage) return storage.read();
     try {
       const contents = await fs.readFile(filePath, "utf8");
       const expenses = JSON.parse(contents);
@@ -22,6 +23,7 @@ function createStore(filePath) {
   }
 
   async function writeExpenses(expenses) {
+    if (storage) return storage.write(expenses);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     const temporaryPath = `${filePath}.${process.pid}.tmp`;
     await fs.writeFile(temporaryPath, `${JSON.stringify(expenses, null, 2)}\n`, "utf8");

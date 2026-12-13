@@ -22,6 +22,7 @@ const { createExpenseCalendar } = require("./expense-calendar");
 const { createExpenseForecast } = require("./expense-forecast");
 const { answerFinancialQuestion } = require("./financial-assistant");
 const { createGeminiAssistant } = require("./gemini-assistant");
+const { createSupabaseService, createSupabaseCollectionStorage } = require("./supabase");
 
 const ROOT = path.resolve(__dirname, "..");
 const DEFAULT_PUBLIC_DIR = path.join(ROOT, "public");
@@ -31,6 +32,9 @@ const DEFAULT_SAVINGS_GOALS_FILE = path.join(ROOT, "data", "savings-goals.json")
 const DEFAULT_DEBTS_FILE = path.join(ROOT, "data", "debts.json");
 const DEFAULT_RECURRING_EXPENSES_FILE = path.join(ROOT, "data", "recurring-expenses.json");
 const MAX_BODY_BYTES = 1024 * 1024;
+const AUTH_USER_CACHE_MS = 30_000;
+const INVALID_AUTH_CACHE_MS = 2_000;
+const MAX_AUTH_CACHE_ENTRIES = 1000;
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -47,7 +51,91 @@ function sendJson(response, statusCode, value) {
   response.end(JSON.stringify(value));
 }
 
+function readCookies(request) {
+  const cookies = new Map();
+  for (const part of (request.headers.cookie || "").split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    try {
+      cookies.set(part.slice(0, separator).trim(), decodeURIComponent(part.slice(separator + 1).trim()));
+    } catch {
+      continue;
+    }
+  }
+  return cookies;
+}
+
+function sessionCookie(name, value, maxAge, secure) {
+  const attributes = [
+    `${name}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${maxAge}`,
+  ];
+  if (secure) attributes.push("Secure");
+  return attributes.join("; ");
+}
+
+function setSessionCookies(response, session, secure) {
+  const accessMaxAge = Math.max(60, Math.min(Number(session.expires_in) || 3600, 86400));
+  response.setHeader("Set-Cookie", [
+    sessionCookie("spendwise_access", session.access_token, accessMaxAge, secure),
+    sessionCookie("spendwise_refresh", session.refresh_token, 60 * 60 * 24 * 30, secure),
+  ]);
+}
+
+function clearSessionCookies(response, secure) {
+  response.setHeader("Set-Cookie", [
+    sessionCookie("spendwise_access", "", 0, secure),
+    sessionCookie("spendwise_refresh", "", 0, secure),
+  ]);
+}
+
+function publicUser(user) {
+  return { id: user.id, email: user.email };
+}
+
+function validateAuthInput(body) {
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
+  }
+  if (password.length < 8 || password.length > 256) {
+    throw Object.assign(new Error("Password must be between 8 and 256 characters."), { statusCode: 400 });
+  }
+  return { email, password };
+}
+
+function assertSameOrigin(request, expectedOrigin) {
+  if (!expectedOrigin) return;
+  if (request.headers.origin !== expectedOrigin) {
+    throw Object.assign(new Error("Request origin is not allowed."), { statusCode: 403 });
+  }
+}
+
+function cacheEntry(cache, key, value, maxEntries) {
+  cache.set(key, value);
+  if (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+}
+
 function readJson(request) {
+  if (request.body !== undefined) {
+    const body = request.body;
+    if (body && typeof body === "object" && !Buffer.isBuffer(body)) {
+      return Promise.resolve(body);
+    }
+    const text = Buffer.isBuffer(body) ? body.toString("utf8") : body;
+    if (typeof text !== "string" || !text) {
+      return Promise.reject(Object.assign(new Error("Request body is required."), { statusCode: 400 }));
+    }
+    try {
+      return Promise.resolve(JSON.parse(text));
+    } catch {
+      return Promise.reject(Object.assign(new Error("Request body must be valid JSON."), { statusCode: 400 }));
+    }
+  }
   return new Promise((resolve, reject) => {
     let body = "";
     request.setEncoding("utf8");
@@ -105,30 +193,328 @@ async function serveStatic(request, response, publicDir, pathname) {
   }
 }
 
-function createApp(options = {}) {
+function createHandler(options = {}) {
   const publicDir = path.resolve(options.publicDir || DEFAULT_PUBLIC_DIR);
-  const store = createStore(options.dataFile || DEFAULT_DATA_FILE);
-  const budgetStore = createBudgetStore(options.budgetsFile || DEFAULT_BUDGETS_FILE);
-  const savingsGoalStore = createSavingsGoalStore(options.savingsGoalsFile || DEFAULT_SAVINGS_GOALS_FILE);
-  const debtStore = createDebtStore(options.debtsFile || DEFAULT_DEBTS_FILE);
-  const recurringExpenseStore = createRecurringExpenseStore(
-    options.recurringExpensesFile || DEFAULT_RECURRING_EXPENSES_FILE,
-  );
+  const localStores = {
+    store: createStore(options.dataFile || DEFAULT_DATA_FILE),
+    budgetStore: createBudgetStore(options.budgetsFile || DEFAULT_BUDGETS_FILE),
+    savingsGoalStore: createSavingsGoalStore(options.savingsGoalsFile || DEFAULT_SAVINGS_GOALS_FILE),
+    debtStore: createDebtStore(options.debtsFile || DEFAULT_DEBTS_FILE),
+    recurringExpenseStore: createRecurringExpenseStore(
+      options.recurringExpensesFile || DEFAULT_RECURRING_EXPENSES_FILE,
+    ),
+  };
+  const supabase = createSupabaseService({
+    url: options.supabaseUrl,
+    anonKey: options.supabaseAnonKey,
+    fetch: options.supabaseFetch,
+  });
+  const rawAppOrigin = options.appOrigin ??
+    process.env.APP_ORIGIN ??
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "");
+  const appOrigin = rawAppOrigin ? new URL(rawAppOrigin).origin : "";
+  if (supabase.enabled && !appOrigin) {
+    throw new Error("Set APP_ORIGIN when Supabase authentication is enabled.");
+  }
+  const secureCookies = options.secureCookies ??
+    (process.env.NODE_ENV === "production" || process.env.VERCEL === "1");
+  const userStoreCache = new Map();
+  const validatedUsers = new Map();
+  const refreshedSessions = new Map();
+  const guestStorage = {
+    async read() { return []; },
+    async write() {
+      throw Object.assign(new Error("Sign in before saving data."), { statusCode: 401 });
+    },
+  };
+  const guestStores = {
+    store: createStore(null, guestStorage),
+    budgetStore: createBudgetStore(null, guestStorage),
+    savingsGoalStore: createSavingsGoalStore(null, guestStorage),
+    debtStore: createDebtStore(null, guestStorage),
+    recurringExpenseStore: createRecurringExpenseStore(null, guestStorage),
+  };
+
+  function getUserStores(auth) {
+    let cached = userStoreCache.get(auth.user.id);
+    if (!cached) {
+      const tokenState = { accessToken: auth.accessToken };
+      const storage = (collection) => createSupabaseCollectionStorage(
+        supabase,
+        auth.user.id,
+        collection,
+        tokenState,
+      );
+      cached = {
+        tokenState,
+        stores: {
+          store: createStore(null, storage("expenses")),
+          budgetStore: createBudgetStore(null, storage("budgets")),
+          savingsGoalStore: createSavingsGoalStore(null, storage("savings-goals")),
+          debtStore: createDebtStore(null, storage("debts")),
+          recurringExpenseStore: createRecurringExpenseStore(null, storage("recurring-expenses")),
+        },
+      };
+      userStoreCache.set(auth.user.id, cached);
+      if (userStoreCache.size > 500) userStoreCache.delete(userStoreCache.keys().next().value);
+    }
+    cached.tokenState.accessToken = auth.accessToken;
+    return cached.stores;
+  }
+
+  function cacheValidatedUser(accessToken, user) {
+    cacheEntry(validatedUsers, accessToken, {
+      user,
+      expiresAt: Date.now() + AUTH_USER_CACHE_MS,
+      promise: null,
+    }, MAX_AUTH_CACHE_ENTRIES);
+  }
+
+  async function getValidatedUser(accessToken) {
+    const cached = validatedUsers.get(accessToken);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.promise || cached.user;
+    }
+
+    const entry = { user: null, expiresAt: Infinity, promise: null };
+    entry.promise = (async () => {
+      try {
+        const user = await supabase.getUser(accessToken);
+        entry.user = user?.id ? user : null;
+        entry.expiresAt = Date.now() +
+          (entry.user ? AUTH_USER_CACHE_MS : INVALID_AUTH_CACHE_MS);
+        return entry.user;
+      } catch (error) {
+        if (error.statusCode === 400 || error.statusCode === 401) {
+          entry.expiresAt = Date.now() + INVALID_AUTH_CACHE_MS;
+          return null;
+        }
+        if (validatedUsers.get(accessToken) === entry) validatedUsers.delete(accessToken);
+        throw error;
+      } finally {
+        entry.promise = null;
+      }
+    })();
+    cacheEntry(validatedUsers, accessToken, entry, MAX_AUTH_CACHE_ENTRIES);
+    return entry.promise;
+  }
+
+  async function getRefreshedSession(refreshToken) {
+    const pending = refreshedSessions.get(refreshToken);
+    if (pending) return pending;
+
+    const refreshPromise = (async () => {
+      const session = await supabase.refreshSession(refreshToken);
+      if (!session) return null;
+      const user = session.user?.id ? session.user : await supabase.getUser(session.access_token);
+      if (!user?.id) {
+        throw Object.assign(new Error("Authentication provider returned an incomplete session."), { statusCode: 502 });
+      }
+      return { ...session, user };
+    })();
+    cacheEntry(refreshedSessions, refreshToken, refreshPromise, MAX_AUTH_CACHE_ENTRIES);
+    try {
+      return await refreshPromise;
+    } finally {
+      if (refreshedSessions.get(refreshToken) === refreshPromise) {
+        refreshedSessions.delete(refreshToken);
+      }
+    }
+  }
+
+  async function getAuthenticatedUser(request, response) {
+    if (!supabase.enabled) return null;
+    const cookies = readCookies(request);
+    const accessToken = cookies.get("spendwise_access");
+    const refreshToken = cookies.get("spendwise_refresh");
+    if (!accessToken && !refreshToken) return null;
+
+    if (accessToken) {
+      const user = await getValidatedUser(accessToken);
+      if (user?.id) return { user, accessToken };
+    }
+
+    if (refreshToken) {
+      const session = await getRefreshedSession(refreshToken);
+      if (session?.access_token && session?.refresh_token) {
+        const user = session.user;
+        cacheValidatedUser(session.access_token, user);
+        setSessionCookies(response, session, secureCookies);
+        return { user, accessToken: session.access_token };
+      }
+    }
+    clearSessionCookies(response, secureCookies);
+    return null;
+  }
+
   const geminiAssistant = createGeminiAssistant({
     apiKey: options.geminiApiKey,
     model: options.geminiModel,
     fetch: options.geminiFetch,
   });
   const exchangeRates = createExchangeRateService({
-    cacheFile: options.ratesFile,
+    cacheFile: options.ratesFile || (process.env.VERCEL ? "/tmp/spendwise-exchange-rates.json" : undefined),
     fetchRates: options.fetchRates,
     now: options.now,
   });
 
-  return http.createServer(async (request, response) => {
+  return async (request, response) => {
+    let {
+      store,
+      budgetStore,
+      savingsGoalStore,
+      debtStore,
+      recurringExpenseStore,
+    } = localStores;
+    let auth = null;
     try {
       const url = new URL(request.url, "http://localhost");
       const pathname = url.pathname;
+      if (pathname.startsWith("/api/auth/")) {
+        if (!supabase.enabled) {
+          sendJson(response, 503, { error: "Account authentication is not configured on this server." });
+          return;
+        }
+        if (request.method === "POST") assertSameOrigin(request, appOrigin);
+        if (pathname === "/api/auth/signup" && request.method === "POST") {
+          const { email, password } = validateAuthInput(await readJson(request));
+          const redirectTo = appOrigin ? `${appOrigin}/login.html?confirmed=1` : undefined;
+          const result = await supabase.signUp(email, password, redirectTo);
+          if (result.session) {
+            if (
+              !result.user?.id ||
+              !result.session.access_token ||
+              !result.session.refresh_token
+            ) {
+              throw Object.assign(new Error("Authentication provider returned an incomplete account."), { statusCode: 502 });
+            }
+            cacheValidatedUser(result.session.access_token, result.user);
+            setSessionCookies(response, result.session, secureCookies);
+            sendJson(response, 201, { user: publicUser(result.user), requiresEmailConfirmation: false });
+          } else {
+            sendJson(response, 202, {
+              user: result.user ? publicUser(result.user) : null,
+              requiresEmailConfirmation: true,
+            });
+          }
+          return;
+        }
+        if (pathname === "/api/auth/login" && request.method === "POST") {
+          const { email, password } = validateAuthInput(await readJson(request));
+          const result = await supabase.signIn(email, password);
+          if (!result.user?.id || !result.session?.access_token || !result.session?.refresh_token) {
+            throw Object.assign(new Error("Authentication provider returned an incomplete session."), { statusCode: 502 });
+          }
+          cacheValidatedUser(result.session.access_token, result.user);
+          setSessionCookies(response, result.session, secureCookies);
+          sendJson(response, 200, { user: publicUser(result.user) });
+          return;
+        }
+        if (pathname === "/api/auth/session" && request.method === "POST") {
+          const body = await readJson(request);
+          if (
+            typeof body.access_token !== "string" ||
+            body.access_token.length > 8192 ||
+            typeof body.refresh_token !== "string" ||
+            body.refresh_token.length > 2048
+          ) {
+            throw Object.assign(new Error("A valid Supabase session is required."), { statusCode: 400 });
+          }
+          const user = await supabase.getUser(body.access_token);
+          if (!user?.id) {
+            throw Object.assign(new Error("The Supabase session is invalid."), { statusCode: 401 });
+          }
+          const session = await supabase.refreshSession(body.refresh_token);
+          if (!session?.access_token || !session?.refresh_token) {
+            throw Object.assign(new Error("The Supabase session is invalid."), { statusCode: 401 });
+          }
+          const refreshedUser = session.user?.id ? session.user : await supabase.getUser(session.access_token);
+          if (!refreshedUser?.id || refreshedUser.id !== user.id) {
+            throw Object.assign(new Error("The Supabase session is invalid."), { statusCode: 401 });
+          }
+          cacheValidatedUser(session.access_token, refreshedUser);
+          setSessionCookies(response, session, secureCookies);
+          sendJson(response, 200, { user: publicUser(user) });
+          return;
+        }
+        if (pathname === "/api/auth/verify" && request.method === "GET") {
+          const tokenHash = url.searchParams.get("token_hash");
+          if (!tokenHash || tokenHash.length > 2048 || url.searchParams.get("type") !== "email") {
+            response.writeHead(303, {
+              Location: "/login.html?confirmation=failed",
+              "Cache-Control": "no-store",
+            });
+            response.end();
+            return;
+          }
+          let session;
+          try {
+            session = await supabase.verifyEmailToken(tokenHash);
+          } catch (error) {
+            if (error.statusCode >= 400 && error.statusCode < 500) {
+              response.writeHead(303, {
+                Location: "/login.html?confirmation=failed",
+                "Cache-Control": "no-store",
+              });
+              response.end();
+              return;
+            }
+            throw error;
+          }
+          if (!session?.access_token || !session?.refresh_token || !session?.user?.id) {
+            throw Object.assign(new Error("Authentication provider returned an incomplete session."), { statusCode: 502 });
+          }
+          cacheValidatedUser(session.access_token, session.user);
+          setSessionCookies(response, session, secureCookies);
+          response.writeHead(303, { Location: "/", "Cache-Control": "no-store" });
+          response.end();
+          return;
+        }
+        if (pathname === "/api/auth/logout" && request.method === "POST") {
+          const cookies = readCookies(request);
+          const accessToken = cookies.get("spendwise_access");
+          clearSessionCookies(response, secureCookies);
+          if (accessToken) {
+            try {
+              await supabase.signOut(accessToken);
+            } catch (error) {
+              if (error.statusCode !== 401) throw error;
+            } finally {
+              validatedUsers.delete(accessToken);
+            }
+          }
+          response.writeHead(204, { "Cache-Control": "no-store" });
+          response.end();
+          return;
+        }
+        if (pathname === "/api/auth/me" && request.method === "GET") {
+          auth = await getAuthenticatedUser(request, response);
+          if (!auth) {
+            sendJson(response, 401, { error: "Sign in to access your account." });
+            return;
+          }
+          sendJson(response, 200, { user: publicUser(auth.user) });
+          return;
+        }
+        sendJson(response, 404, { error: "Authentication route not found." });
+        return;
+      }
+
+      const userDataRoute = /^\/api\/(?:expenses|budgets|savings-goals|debts|recurring-expenses|spending-comparison|expense-calendar|expense-forecast)(?:\/|$)/.test(pathname) ||
+        (pathname === "/api/financial-assistant" && request.method === "POST");
+      if (supabase.enabled && userDataRoute) {
+        auth = await getAuthenticatedUser(request, response);
+        const isLocalAssistantQuestion = pathname === "/api/financial-assistant" && request.method === "POST";
+        const isMutation = request.method !== "GET" && !isLocalAssistantQuestion;
+        if (!auth && isMutation) {
+          sendJson(response, 401, { error: "Sign in to save your data." });
+          return;
+        }
+        ({ store, budgetStore, savingsGoalStore, debtStore, recurringExpenseStore } =
+          auth ? getUserStores(auth) : guestStores);
+        if (isMutation) assertSameOrigin(request, appOrigin);
+      }
+
       if (request.method === "GET" && pathname === "/api/exchange-rates") {
         sendJson(response, 200, await exchangeRates.getRates());
         return;
@@ -179,6 +565,10 @@ function createApp(options = {}) {
         }
         const now = options.now ? options.now() : new Date();
         if (body.useGemini === true) {
+          if (supabase.enabled && !auth) {
+            sendJson(response, 401, { error: "Sign in before using Gemini with your financial data." });
+            return;
+          }
           geminiAssistant.assertConfigured();
           const month = localDateValue(now).slice(0, 7);
           const [expenses, budgets, goals] = await Promise.all([
@@ -425,7 +815,11 @@ function createApp(options = {}) {
             : error.message,
       });
     }
-  });
+  };
+}
+
+function createApp(options = {}) {
+  return http.createServer(createHandler(options));
 }
 
 function summarizeFinancialContext(expenses, budgets, goals, now) {
@@ -508,4 +902,4 @@ function localDateValue(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, createHandler };

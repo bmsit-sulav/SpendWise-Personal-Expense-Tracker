@@ -20,6 +20,10 @@ const submitButton = document.querySelector("#submit-button");
 const cancelButton = document.querySelector("#cancel-edit");
 const currencySelect = document.querySelector("#currency-select");
 const themeToggle = document.querySelector("#theme-toggle");
+const authLoginLink = document.querySelector("#auth-login-link");
+const authAccountEmail = document.querySelector("#auth-account-email");
+const authSignoutButton = document.querySelector("#auth-signout");
+const authStatusMessage = document.querySelector("#auth-status-message");
 const budgetMonthInput = document.querySelector("#budget-month");
 const calendarMonthInput = document.querySelector("#calendar-month");
 const budgetForm = document.querySelector("#budget-form");
@@ -98,6 +102,8 @@ let editingId = null;
 let editingBudgetCategory = null;
 let editingSavingsGoalId = null;
 let payingDebtId = null;
+let authUser = null;
+let authStatePromise = null;
 let currency = localStorage.getItem(CURRENCY_KEY) || "INR";
 let exchangeRates = { base: "INR", rates: { INR: 1 }, stale: true };
 
@@ -151,17 +157,90 @@ function applyTheme(theme, persist = true) {
   renderExpenseValueSummary();
 }
 
+function updateAuthControls() {
+  const isSignedIn = Boolean(authUser);
+  authLoginLink.hidden = isSignedIn;
+  authAccountEmail.hidden = !isSignedIn;
+  authSignoutButton.hidden = !isSignedIn;
+  authAccountEmail.textContent = authUser?.email || "";
+  document.querySelector("#account-storage-status").textContent = isSignedIn
+    ? "Your data is private to your account"
+    : "Guest mode · Sign in to save";
+}
+
+async function loadAuthUser() {
+  try {
+    const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+    if (response.status === 401) {
+      authUser = null;
+    } else {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not check account status.");
+      authUser = result.user;
+    }
+  } catch (error) {
+    authUser = null;
+    authStatusMessage.textContent = "Account status unavailable.";
+    console.error("Could not check account status:", error);
+  }
+  updateAuthControls();
+  return authUser;
+}
+
+function showAuthRequiredDialog() {
+  const authDialog = document.querySelector("#auth-required-dialog");
+  if (authDialog && !authDialog.open) authDialog.showModal();
+}
+
 async function request(path, options = {}) {
+  const method = options.method?.toUpperCase();
+  const isDataMutation = method && method !== "GET" && method !== "HEAD" &&
+    /^\/api\/(?:expenses|budgets|savings-goals|recurring-expenses|debts)(?:\/|\?|$)/.test(path);
+  if (isDataMutation) {
+    await authStatePromise;
+    if (!authUser) {
+      showAuthRequiredDialog();
+      throw new Error("Sign in to save your data.");
+    }
+  }
   const response = await fetch(path, {
     ...options,
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...options.headers },
   });
   const result = response.status === 204 ? null : await response.json();
   if (!response.ok) {
+    if (response.status === 401) {
+      authUser = null;
+      updateAuthControls();
+      showAuthRequiredDialog();
+    }
     throw new Error(result?.error || "The request could not be completed.");
   }
   return result;
 }
+
+authSignoutButton.addEventListener("click", async () => {
+  authSignoutButton.disabled = true;
+  authStatusMessage.textContent = "";
+  try {
+    const response = await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (!response.ok) {
+      const result = await response.json();
+      throw new Error(result.error || "Could not sign out.");
+    }
+    window.location.reload();
+  } catch (error) {
+    authStatusMessage.textContent = error.message || "Could not sign out.";
+  } finally {
+    authSignoutButton.disabled = false;
+  }
+});
 
 function createCell(className, text) {
   const cell = document.createElement("td");
@@ -2050,6 +2129,7 @@ currencySelect.addEventListener("change", () => {
   }
 });
 amountInput.addEventListener("input", updateConversionPreview);
+authStatePromise = loadAuthUser();
 loadBudgets();
 loadExpenseCalendar();
 loadExpenseForecast();
